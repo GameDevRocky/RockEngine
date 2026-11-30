@@ -1,49 +1,13 @@
 #include "utils/StartupSplash.hpp"
 
 #include <QApplication>
-#include <QFont>
-#include <QPainter>
+#include <QPointer>
+#include <QPropertyAnimation>
 #include <QPixmap>
 #include <QCursor>
 #include <QGuiApplication>
 #include <QScreen>
-#include <thread>
-
-namespace {
-
-constexpr int kW = 460;
-constexpr int kH = 260;
-
-// Build the splash without relying on the asset system, which starts later.
-QPixmap MakeSplashPixmap() {
-    QPixmap px(kW, kH);
-    px.fill(QColor(27, 27, 30));
-
-    QPainter p(&px);
-    p.setRenderHint(QPainter::Antialiasing);
-
-    p.setPen(QPen(QColor(74, 74, 80), 1));
-    p.drawRect(0, 0, kW - 1, kH - 1);
-
-    QFont title = p.font();
-    title.setPointSize(26);
-    title.setBold(true);
-    p.setFont(title);
-    p.setPen(QColor(235, 235, 235));
-    p.drawText(QRect(32, 60, kW - 64, 44), Qt::AlignLeft | Qt::AlignVCenter, "RockEngine");
-
-    QFont sub = p.font();
-    sub.setPointSize(9);
-    sub.setBold(false);
-    p.setFont(sub);
-    p.setPen(QColor(120, 120, 125));
-    p.drawText(QRect(32, 104, kW - 64, 20), Qt::AlignLeft | Qt::AlignVCenter, "Editor");
-    p.drawText(QRect(32, kH - 54, kW - 64, 20), Qt::AlignLeft | Qt::AlignVCenter, "Starting up");
-
-    return px;
-}
-
-} // namespace
+#include <QDebug>
 
 StartupSplash* StartupSplash::Get() {
     static StartupSplash* instance = new StartupSplash();
@@ -51,14 +15,26 @@ StartupSplash* StartupSplash::Get() {
 }
 
 StartupSplash::StartupSplash()
-    : QSplashScreen(MakeSplashPixmap(), Qt::WindowStaysOnTopHint)
+    : QSplashScreen(QPixmap(), Qt::WindowStaysOnTopHint)
 {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
 }
 
-void StartupSplash::Begin() {
+void StartupSplash::Begin(const QString& logoPath) {
     if (m_active) return;
+    const QPixmap logo(logoPath);
+    if (logo.isNull()) {
+        qWarning() << "Unable to load startup logo:" << logoPath;
+        return;
+    }
+
     m_active = true;
-    m_shownAt = std::chrono::steady_clock::now();
+    setWindowOpacity(1.0);
+    QScreen* target = QGuiApplication::screenAt(QCursor::pos());
+    if (!target) target = QGuiApplication::primaryScreen();
+    const QSize bounds = target ? target->availableGeometry().size() * 0.8 : QSize(500, 500);
+    setPixmap(logo.size().boundedTo(bounds) == logo.size()
+        ? logo : logo.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 
     // Place it on the screen the user is actually looking at.
     //
@@ -68,9 +44,7 @@ void StartupSplash::Begin() {
     // on the secondary panel, so the splash worked perfectly and was invisible.
     // The cursor is the best available proxy for attention at a point in startup
     // where no window of ours exists yet to inherit a screen from.
-    if (QScreen* target = QGuiApplication::screenAt(QCursor::pos())
-                            ? QGuiApplication::screenAt(QCursor::pos())
-                            : QGuiApplication::primaryScreen()) {
+    if (target) {
         const QRect avail = target->availableGeometry();
         move(avail.center() - QPoint(width() / 2, height() / 2));
     }
@@ -92,25 +66,20 @@ void StartupSplash::Begin() {
 
 void StartupSplash::End(QWidget* mainWindow) {
     if (!m_active) return;
-    m_active = false;
 
-    // Hold briefly if the load was faster than the eye. Parallelising the
-    // texture decode made the boot quick enough that the splash could otherwise
-    // appear and vanish inside a couple of frames, which reads as a flicker
-    // rather than as a splash screen.
-    //
-    // This is a real cost -- it delays startup by up to kMinVisibleMs on a fast
-    // machine, in exchange for the screen being seen at all. Set kMinVisibleMs
-    // to 0 if you would rather have the milliseconds back.
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - m_shownAt).count();
-    if (elapsed < kMinVisibleMs) {
-        // A sleep, not a nested event loop: nothing may run between here and the
-        // editor appearing, and a spinning loop would let a stray paint or input
-        // reach half-initialized widgets.
-        std::this_thread::sleep_for(std::chrono::milliseconds(kMinVisibleMs - elapsed));
-    }
-
-    if (mainWindow) finish(mainWindow);   // waits for the editor to be exposed
-    else            close();
+    auto* fade = new QPropertyAnimation(this, "windowOpacity", this);
+    fade->setDuration(400);
+    fade->setStartValue(1.0);
+    fade->setEndValue(0.0);
+    fade->setEasingCurve(QEasingCurve::InOutQuad);
+    connect(fade, &QPropertyAnimation::finished, this,
+            [this, window = QPointer<QWidget>(mainWindow)] {
+        m_active = false;
+        hide();
+        if (window) {
+            window->setWindowOpacity(1.0);
+            window->activateWindow();
+        }
+    });
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
 }

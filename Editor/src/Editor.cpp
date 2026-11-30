@@ -236,13 +236,16 @@ void Editor::PostInit() {
     // After Engine::PostInit, so the container and its UndoSystem exist.
     GizmoUndoBridge::Install();
 
-    // Show the static splash before PostInit initializes the first viewport
-    // and loads startup assets, while the event loop is not yet running.
-    StartupSplash::Get()->Begin();
+    auto* splash = StartupSplash::Get();
+    splash->Begin(QString::fromStdString(EngineUtils::GetAssetPath(
+        "Domain/lib/assets/icons/rockengine_logo_1.jpg")));
 
-    MainWindow::Get()->PostInit();
-
-    StartupSplash::Get()->End(MainWindow::Get());
+    auto* mainWindow = MainWindow::Get();
+    // Showing the window initializes its OpenGL viewport and loads startup assets.
+    // Keep it transparent until the splash transition finishes.
+    if (splash->isVisible()) mainWindow->setWindowOpacity(0.0);
+    mainWindow->PostInit();
+    splash->End(mainWindow);
 
     // Local IPC endpoint for external tooling. Deliberately last: the moment this
     // listens, an external client can call in, and it must not observe a half-built
