@@ -82,6 +82,7 @@ InspectorVisitor::InspectorVisitor(bool deferRows)
     content = new QWidget();
     layout = new QGridLayout();
     layout->setContentsMargins(0,0,0,0);
+    layout->setVerticalSpacing(0);
     // 1/3 label, 2/3 property widget. The editors in column 1 (vec2/vec4 rows, asset
     // ref fields with their "…" button) are what actually need the room; a label only
     // needs enough to be recognised, and elides when it isn't (see ElidingLabel).

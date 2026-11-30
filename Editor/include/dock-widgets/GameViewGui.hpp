@@ -10,7 +10,7 @@
 #include <memory>
 using namespace EngineUtils;
 
-class DropdownPropertyWidget;
+class QToolBar;
 
 class GameViewGui : public ViewportWidget {
     Q_OBJECT
@@ -24,7 +24,7 @@ public:
         return instance;
     }
     void Init();
-    std::unique_ptr<DropdownPropertyWidget> CreateAspectPresetDropdown();
+    QToolBar* CreateToolbar(QWidget* parent);
     explicit GameViewGui(QWidget* parent = nullptr);
 
 protected:

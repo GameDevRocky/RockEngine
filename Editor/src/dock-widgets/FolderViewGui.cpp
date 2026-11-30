@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QLineEdit>
 #include <QSlider>
+#include <QSettings>
 #include <QKeyEvent>
 #include <QItemSelectionModel>
 #include <fstream>
@@ -120,18 +121,30 @@ FolderViewGui::FolderViewGui(QWidget* parent) : QWidget(parent), currentPath(PRO
     m_cellSizeSlider->setObjectName("FolderCellSizeSlider");
     m_cellSizeSlider->setRange(24, 128);
     m_cellSizeSlider->setSingleStep(8);
-    m_cellSizeSlider->setValue(AssetPreviewDelegate::kThumbSize);
+    QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+    const auto cellSizeKey = QStringLiteral("folderView/cellSize");
+    bool validSize = false;
+    const int savedSize = settings.value(cellSizeKey, AssetPreviewDelegate::kThumbSize).toInt(&validSize);
+    m_cellSizeSlider->setValue(validSize ? savedSize : AssetPreviewDelegate::kThumbSize);
     m_cellSizeSlider->setFixedWidth(120);
     m_cellSizeSlider->setToolTip("Adjust Folder View cell size (Ctrl+mouse wheel)");
     m_cellSizeSlider->setAccessibleName("Folder View cell size");
     footerLayout->addWidget(m_cellSizeSlider);
     mainLayout->addWidget(footer);
-    connect(m_cellSizeSlider, &QSlider::valueChanged, this, [this](int size) {
+    const auto applyCellSize = [this](int size) {
         m_delegate->setThumbnailSize(size);
         gridView->setIconSize(QSize(size, size));
         gridView->setGridSize(m_delegate->cellSize());
         static_cast<FolderAssetView*>(gridView)->RefreshToggleButtons();
         gridView->viewport()->update();
+    };
+    if (m_cellSizeSlider->value() != AssetPreviewDelegate::kThumbSize)
+        applyCellSize(m_cellSizeSlider->value());
+    connect(m_cellSizeSlider, &QSlider::valueChanged, this, [applyCellSize, cellSizeKey](int size) {
+        applyCellSize(size);
+        QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+        settings.setValue(cellSizeKey, size);
+        settings.sync();
     });
     gridView->viewport()->installEventFilter(this);
     setLayout(mainLayout);

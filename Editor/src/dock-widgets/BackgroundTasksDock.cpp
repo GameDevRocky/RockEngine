@@ -63,9 +63,6 @@ public:
         setObjectName(QStringLiteral("BackgroundTaskName"));
         setTextFormat(Qt::PlainText);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        auto bold = font();
-        bold.setBold(true);
-        setFont(bold);
     }
 
     void SetName(const QString& name) {

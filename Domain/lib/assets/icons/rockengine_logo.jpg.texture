@@ -1,0 +1,7 @@
+type: Texture2D
+id: fa1b379d6f97ce54369c287dfc9edd07
+path: Domain/lib/assets/icons/rockengine_logo.jpg
+filtering: linear
+wrap: repeat
+sprites:
+  []

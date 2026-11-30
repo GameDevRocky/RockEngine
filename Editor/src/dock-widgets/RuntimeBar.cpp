@@ -7,6 +7,16 @@
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QSizePolicy>
+#include <QLabel>
+#include <QSaveFile>
+#include <QScreen>
+#include <QScrollArea>
+#include <QVBoxLayout>
+#include <memory>
+#include "utils/ProperyFactory.hpp"
+#include "engine/core/TagManager.hpp"
+#include "engine/core/LayerManager.hpp"
+#include <yaml-cpp/yaml.h>
 #include "Engine.hpp"
 #include "dock-widgets/MainWindowGui.hpp"
 #include "dock-widgets/GameViewGui.hpp"
@@ -85,6 +95,107 @@ bool RequestPlayMode(bool entering) {
     return playModeTransitionInFlight;
 }
 
+class DefinitionsPopup final : public QWidget {
+public:
+    DefinitionsPopup(QPushButton* anchor, bool layers)
+        : QWidget(anchor, Qt::Popup), anchor(anchor), layers(layers),
+          list(std::make_unique<ListPropertyWidget<std::string>>(
+              Properties::PropDesc(), nullptr, true, false)) {
+        auto* layout = new QVBoxLayout(this);
+        auto* scroll = new QScrollArea(this);
+        scroll->setWidgetResizable(true);
+        auto* contents = new QWidget(scroll);
+        auto* rows = new QVBoxLayout(contents);
+        rows->setContentsMargins(0, 0, 0, 0);
+        rows->addWidget(list->GetWidget());
+        rows->addStretch();
+        scroll->setWidget(contents);
+        layout->addWidget(scroll, 1);
+        status = new QLabel(this);
+        status->setWordWrap(true);
+        status->hide();
+        layout->addWidget(status);
+        auto* apply = new QPushButton(tr("Apply"), this);
+        layout->addWidget(apply);
+        connect(apply, &QPushButton::clicked, this, [this] { Save(); });
+    }
+
+    void Open() {
+        auto* world = EditableWorld();
+        if (!world || !anchor->screen()) return;
+        auto* tags = world->FindSystem<TagManager>();
+        auto* sorting = world->FindSystem<LayerManager>();
+        if (layers ? !sorting : !tags) return;
+        list->SetValue(layers ? sorting->GetLayerNames() : tags->GetTags());
+        status->hide();
+        const QRect available = anchor->screen()->availableGeometry();
+        QPoint top = anchor->mapToGlobal(QPoint(0, anchor->height()));
+        const int width = std::min(300, available.width());
+        const int height = std::min(320, available.bottom() + 1 - top.y());
+        if (height <= 0) return;
+        setFixedSize(width, height);
+        top.setX(std::clamp(top.x(), available.left(), available.right() + 1 - width));
+        move(top);
+        show();
+    }
+
+private:
+    static Container* EditableWorld() {
+        auto* engine = Engine::Get();
+        auto* editor = engine->GetEditorContainer();
+        return !playModeTransitionInFlight && engine->GetActiveContainer() == editor ? editor : nullptr;
+    }
+
+    void Error(const QString& message) {
+        status->setText(message);
+        status->show();
+    }
+
+    void Save() {
+        auto* world = EditableWorld();
+        if (!world) { hide(); return; }
+        auto* tags = world->FindSystem<TagManager>();
+        auto* sorting = world->FindSystem<LayerManager>();
+        if (layers ? !sorting : !tags) { hide(); return; }
+        auto values = list->GetValue();
+        const auto current = layers ? sorting->GetLayerNames() : tags->GetTags();
+        if (values == current) { hide(); return; }
+        YAML::Node entries(YAML::NodeType::Sequence);
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            auto& name = values[i];
+            name = QString::fromStdString(name).trimmed().toStdString();
+            if (name.empty() || std::find(values.begin(), values.begin() + i, name) != values.begin() + i) {
+                Error(tr("Names must be nonempty and unique."));
+                return;
+            }
+            if (layers) {
+                YAML::Node entry;
+                entry["name"] = name;
+                entry["priority"] = static_cast<int>(i);
+                entries.push_back(entry);
+            } else {
+                entries.push_back(name);
+            }
+        }
+        YAML::Node config;
+        config[layers ? "SortingLayers" : "Tags"] = entries;
+        const auto bytes = QByteArray::fromStdString(YAML::Dump(config) + "\n");
+        QSaveFile file(QString::fromStdString(GetAssetPath(layers
+            ? "Domain/lib/configs/SortingLayerConfig.config" : "Domain/lib/configs/TagConfig.config")));
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+            Error(tr("Could not save: %1").arg(file.errorString()));
+            return;
+        }
+        if (layers) sorting->Init();
+        else tags->Init();
+        hide();
+    }
+
+    QPushButton* anchor;
+    bool layers;
+    std::unique_ptr<ListPropertyWidget<std::string>> list;
+    QLabel* status;
+};
 } // namespace
 
 bool RuntimeBar::RequestEnterPlayMode() {
@@ -107,6 +218,8 @@ void RuntimeBar::Init() {
     auto* left = new QWidget(this);
     auto* controls = new QWidget(this);
     auto* right = new QWidget(this);
+    left->setProperty("runtimeBarAuxiliary", true);
+    right->setProperty("runtimeBarAuxiliary", true);
     const auto createSection = [](QWidget* parent, int spacing, Qt::Alignment alignment) {
         auto* section = new QHBoxLayout(parent);
         section->setContentsMargins(0, 0, 0, 0);
@@ -209,6 +322,16 @@ void RuntimeBar::Init() {
         controlsLayout->addWidget(button);
     }
 
+    rightLayout->addStretch(1);
+    for (bool layers : {false, true}) {
+        auto* button = new QPushButton(layers ? tr("Layers") : tr("Tags"), right);
+        button->setObjectName(QStringLiteral("RuntimeBarDefinitionsButton"));
+        button->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+        button->setToolTip(layers ? tr("Edit sorting layers in Edit mode") : tr("Edit tags in Edit mode"));
+        auto* popup = new DefinitionsPopup(button, layers);
+        connect(button, &QPushButton::clicked, popup, [popup] { popup->Open(); });
+        rightLayout->addWidget(button, 0, Qt::AlignRight | Qt::AlignVCenter);
+    }
     rightLayout->addWidget(BackgroundTasksDock::CreateButton(right), 0, Qt::AlignVCenter);
 
     // Pause/Step are only meaningful in play mode: enable on enter, disable + reset on exit.

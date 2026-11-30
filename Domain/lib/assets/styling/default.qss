@@ -38,10 +38,6 @@ QComboBox#GameViewAspectDropdown QAbstractItemView {
     background: transparent;
 }
 
-#BackgroundTaskName {
-    font-weight: bold;
-}
-
 QPushButton#BackgroundTasksButton {
     background: transparent;
     border: 1px solid transparent;
@@ -71,7 +67,17 @@ QComboBox#GameViewAspectDropdown:focus {
     background: transparent;
 }
 
-QPushButton#BackgroundTasksButton:hover,
+QPushButton#RuntimeBarDefinitionsButton {
+    background: transparent;
+    border: none;
+    padding: 4px 8px;
+}
+
+/* Side-section controls share a hover tint; nested popup controls do not. */
+#RuntimeBar > QWidget[runtimeBarAuxiliary="true"] > QWidget:hover:!pressed {
+    background: rgba(0, 0, 0, 35);
+}
+
 QComboBox#GameViewAspectDropdown:hover,
 QComboBox#GameViewAspectDropdown:on {
     background: rgba(95, 95, 98, 80);
@@ -1206,6 +1212,35 @@ QScrollArea#SceneToolbarRow QToolButton:pressed {
 QScrollArea#SceneToolbarRow QToolButton:disabled {
     background: rgb(37, 37, 37);
     color: rgb(120, 120, 120);
+}
+
+#SceneViewDock #SceneToolbarRow QToolButton,
+#SceneViewDock #SceneToolbarRow QComboBox,
+#SceneViewDock #SceneToolbarRow QSpinBox,
+#SceneViewDock #SceneToolbarRow QDoubleSpinBox,
+#SceneViewDock #SceneToolbarRow QComboBox::drop-down,
+#SceneViewDock #SceneToolbarRow QSpinBox::up-button,
+#SceneViewDock #SceneToolbarRow QSpinBox::down-button,
+#SceneViewDock #SceneToolbarRow QDoubleSpinBox::up-button,
+#SceneViewDock #SceneToolbarRow QDoubleSpinBox::down-button {
+    background: transparent;
+}
+
+#SceneViewDock #SceneToolbarRow QToolButton:enabled:hover,
+#SceneViewDock #SceneToolbarRow QToolButton:focus,
+#SceneViewDock #SceneToolbarRow QComboBox:enabled:hover,
+#SceneViewDock #SceneToolbarRow QComboBox:focus,
+#SceneViewDock #SceneToolbarRow QSpinBox:enabled:hover,
+#SceneViewDock #SceneToolbarRow QSpinBox:focus,
+#SceneViewDock #SceneToolbarRow QDoubleSpinBox:enabled:hover,
+#SceneViewDock #SceneToolbarRow QDoubleSpinBox:focus {
+    background: rgba(255, 255, 255, 18);
+}
+
+#SceneViewDock #SceneToolbarRow QToolButton:enabled:checked,
+#SceneViewDock #SceneToolbarRow QToolButton:enabled:pressed,
+#SceneViewDock #SceneToolbarRow QComboBox:enabled:on {
+    background: rgba(255, 255, 255, 30);
 }
 
 QWidget#SceneToolbarDropIndicator {

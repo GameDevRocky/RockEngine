@@ -1,6 +1,6 @@
 #include "dock-widgets/GameViewGui.hpp"
-#include "utils/PropertyWidget.hpp"
-#include <QComboBox>
+#include "dock-widgets/SceneToolbars.hpp"
+#include <QPointer>
 #include <QDebug>
 #include "engine/debug/Console.hpp"
 #include "engine/core/InputManager.hpp"
@@ -216,22 +216,19 @@ void GameViewGui::ApplyAspectPreset(int index)
     }
 }
 
-std::unique_ptr<DropdownPropertyWidget> GameViewGui::CreateAspectPresetDropdown()
+QToolBar* GameViewGui::CreateToolbar(QWidget* parent)
 {
-    Properties::PropDesc desc;
-    desc.Tag(Properties::Tags::DROPDOWN);
-    desc.dropdownOptions.reserve(kPresetCount);
-    for (int index = 0; index < kPresetCount; ++index)
-        desc.dropdownOptions.emplace_back(kPresets[index].label, index);
-
-    auto dropdown = std::make_unique<DropdownPropertyWidget>(desc);
-    auto* combo = static_cast<QComboBox*>(dropdown->GetWidget());
-    combo->insertSeparator(kFirstResolutionIndex);
-    dropdown->SetValue(aspectPresetIndex);
-    dropdown->onChanged = [view = QPointer<GameViewGui>(this)](int index) {
+    GameViewToolbar* section = nullptr;
+    auto* toolbar = CreateGameDockToolbar(parent, this, section);
+    QStringList labels;
+    for (const auto& preset : kPresets)
+        labels.append(QString::fromUtf8(preset.label));
+    section->SetItems(labels, kFirstResolutionIndex);
+    section->SetCurrentIndex(aspectPresetIndex);
+    section->onIndexChanged = [view = QPointer<GameViewGui>(this)](int index) {
         if (view) view->ApplyAspectPreset(index);
     };
-    return dropdown;
+    return toolbar;
 }
 
 void GameViewGui::DrawNoCameraOverlay()

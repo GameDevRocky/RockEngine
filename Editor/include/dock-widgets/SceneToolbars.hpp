@@ -28,7 +28,10 @@ class QTimer;
 
 // ─────────────────────────────────────────────────────────────────────────────
 class QToolBar;
-QToolBar* CreateSceneDockToolbar(QWidget* parent);
+class GameViewToolbar;
+class QOpenGLWidget;
+QToolBar* CreateSceneDockToolbar(QWidget* parent, QOpenGLWidget* viewport);
+QToolBar* CreateGameDockToolbar(QWidget* parent, QOpenGLWidget* viewport, GameViewToolbar*& section);
 
 // Shared widgets for dock toolbar sections and standalone overlays.
 //

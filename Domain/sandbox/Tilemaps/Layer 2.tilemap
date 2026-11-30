@@ -796,6 +796,9 @@ cells:
   - x: 3
     y: 4
     tileId: 1
+  - x: 4
+    y: 4
+    tileId: 1
   - x: 8
     y: 4
     tileId: 1

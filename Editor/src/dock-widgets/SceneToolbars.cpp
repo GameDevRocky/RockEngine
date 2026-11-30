@@ -1,6 +1,10 @@
 #include "dock-widgets/SceneToolbars.hpp"
 
 #include <QCursor>
+#include <QElapsedTimer>
+#include <QLabel>
+#include <QOpenGLWidget>
+#include <QTimer>
 #include <QEnterEvent>
 #include <QGraphicsOpacityEffect>
 #include <QSettings>
@@ -41,7 +45,7 @@
 #include <QScrollBar>
 #include <QWheelEvent>
 #include <QWidgetAction>
-#include <array>
+#include <vector>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QLabel>
@@ -84,7 +88,7 @@ private:
 
 class SceneSectionStrip final : public QWidget {
 public:
-    explicit SceneSectionStrip(QWidget* parent);
+    SceneSectionStrip(QWidget* parent, QWidget* fpsSection, GameViewToolbar** gameSection);
     void UpdateDrop(QWidget* section, const QPoint& globalPosition, bool commit);
     void ClearDrop() { marker->hide(); }
     SceneTilePalette* palette = nullptr;
@@ -92,10 +96,10 @@ private:
     void ApplyOrder();
     QHBoxLayout* row;
     QWidget* marker = nullptr;
-    std::array<QWidget*, 3> sections{};
-    std::array<int, 3> order{0, 1, 2};
-    const QStringList sectionIds{QStringLiteral("tools"), QStringLiteral("viewOptions"),
-                                 QStringLiteral("tilePalette")};
+    std::vector<QWidget*> sections;
+    std::vector<int> order;
+    QStringList sectionIds;
+    const QString orderKey;
 };
 
 SceneSectionHandle::SceneSectionHandle(QWidget* section)
@@ -141,8 +145,10 @@ void SceneSectionHandle::mouseReleaseEvent(QMouseEvent* event)
     event->accept();
 }
 
-SceneSectionStrip::SceneSectionStrip(QWidget* parent)
-    : QWidget(parent), row(new QHBoxLayout(this))
+SceneSectionStrip::SceneSectionStrip(QWidget* parent, QWidget* fpsSection, GameViewToolbar** gameSection)
+    : QWidget(parent), row(new QHBoxLayout(this)),
+      orderKey(gameSection ? QStringLiteral("gameToolbar/sectionOrder")
+                           : QStringLiteral("sceneToolbars/sectionOrder"))
 {
     row->setContentsMargins(0, 0, 0, 0);
     row->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -153,14 +159,26 @@ SceneSectionStrip::SceneSectionStrip(QWidget* parent)
     marker->setObjectName(QStringLiteral("SceneToolbarDropIndicator"));
     marker->setAttribute(Qt::WA_StyledBackground);
     marker->hide();
-    palette = new SceneTilePalette(this);
-    sections = {new SceneToolsToolbar(this), new SceneViewOptionsToolbar(this), palette};
+    if (gameSection) {
+        *gameSection = new GameViewToolbar(this);
+        sections = {*gameSection, fpsSection};
+        sectionIds = QStringList{QStringLiteral("aspect"), QStringLiteral("fps")};
+        order = {0, 1};
+    } else {
+        palette = new SceneTilePalette(this);
+        sections = {new SceneToolsToolbar(this), new SceneViewOptionsToolbar(this), palette, fpsSection};
+        sectionIds = QStringList{QStringLiteral("tools"), QStringLiteral("viewOptions"),
+                                 QStringLiteral("tilePalette"), QStringLiteral("fps")};
+        order = {0, 1, 2, 3};
+    }
 
     QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
-    const auto saved = settings.value(QStringLiteral("sceneToolbars/sectionOrder")).toStringList();
+    auto saved = settings.value(orderKey).toStringList();
+    if (!gameSection && saved.size() == 3)
+        saved.append(QStringLiteral("fps"));
     if (saved.size() == static_cast<qsizetype>(order.size())) {
-        std::array<int, 3> restored{};
-        std::array<bool, 3> seen{};
+        std::vector<int> restored(order.size());
+        std::vector<bool> seen(order.size());
         bool valid = true;
         for (qsizetype i = 0; i < saved.size(); ++i) {
             const auto id = sectionIds.indexOf(saved[i]);
@@ -223,7 +241,7 @@ void SceneSectionStrip::UpdateDrop(QWidget* section, const QPoint& globalPositio
     QStringList saved;
     for (int id : order) saved.append(sectionIds[id]);
     QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
-    settings.setValue(QStringLiteral("sceneToolbars/sectionOrder"), saved);
+    settings.setValue(orderKey, saved);
 }
 
 
@@ -285,9 +303,9 @@ void EditSetting(std::string settingKey, std::string text,
 
 } // namespace
 
-QToolBar* CreateSceneDockToolbar(QWidget* parent)
+static QToolBar* CreateDockToolbar(QWidget* parent, QOpenGLWidget* viewport, GameViewToolbar** gameSection)
 {
-    auto* toolbar = new QToolBar(QStringLiteral("Scene"), parent);
+    auto* toolbar = new QToolBar(gameSection ? QStringLiteral("Game") : QStringLiteral("Scene"), parent);
     toolbar->setObjectName(QStringLiteral("SceneDockToolbar"));
     toolbar->setMovable(false);
     toolbar->setFloatable(false);
@@ -300,23 +318,106 @@ QToolBar* CreateSceneDockToolbar(QWidget* parent)
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setWidgetResizable(true);
     scroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-    scroll->setWidget(new SceneSectionStrip(scroll->viewport()));
-    // A direct layout avoids QToolBar's overflow extension button.
-    // QToolBar already owns its layout, so size the scroll viewport with the bar.
-    scroll->setGeometry(toolbar->rect());
+    auto* fpsSection = new QWidget(scroll->viewport());
+    auto* fpsLayout = new QHBoxLayout(fpsSection);
+    fpsLayout->setContentsMargins(0, 0, 0, 0);
+    fpsLayout->setSpacing(1);
+    fpsLayout->addWidget(new SceneSectionHandle(fpsSection));
+    const auto idleText = QObject::tr("— FPS", "Viewport toolbar, no frames presented");
+    class FpsReadout final : public QLabel {
+    public:
+        FpsReadout(const QString& text, const QString& settingsKey, QWidget* parent)
+            : QLabel(text, parent), m_settingsKey(settingsKey) {
+            QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+            m_colorByRate = settings.value(m_settingsKey, false).toBool();
+            setCursor(Qt::PointingHandCursor);
+        }
+
+        void SetRate(double rate) {
+            m_rate = rate;
+            RefreshColor();
+        }
+
+    protected:
+        void mouseReleaseEvent(QMouseEvent* event) override {
+            if (event->button() == Qt::LeftButton && rect().contains(event->position().toPoint())) {
+                m_colorByRate = !m_colorByRate;
+                QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+                settings.setValue(m_settingsKey, m_colorByRate);
+                RefreshColor();
+                event->accept();
+                return;
+            }
+            QLabel::mouseReleaseEvent(event);
+        }
+
+    private:
+        void RefreshColor() {
+            const QString style = !m_colorByRate || m_rate < 0.0 ? QString{}
+                : m_rate >= 50.0 ? QStringLiteral("color: #72d68a;")
+                : m_rate >= 30.0 ? QStringLiteral("color: #f0cf62;")
+                                 : QStringLiteral("color: #ff7777;");
+            if (styleSheet() != style) setStyleSheet(style);
+        }
+
+        const QString m_settingsKey;
+        bool m_colorByRate = false;
+        double m_rate = -1.0;
+    };
+    const auto fpsSettingsKey = gameSection ? QStringLiteral("gameToolbar/fpsColorByRate")
+                                           : QStringLiteral("sceneToolbars/fpsColorByRate");
+    auto* fps = new FpsReadout(idleText, fpsSettingsKey, fpsSection);
+    fpsLayout->addWidget(fps);
+    fpsSection->setFixedHeight(kDockControlSize);
+    fps->setToolTip(QObject::tr("Viewport frames presented per second. Click to toggle FPS colors."));
+    fps->setAlignment(Qt::AlignCenter);
+    fps->setFixedWidth(64);
+    auto* sampler = new QTimer(fps);
+    QObject::connect(viewport, &QOpenGLWidget::frameSwapped, fps, [fps]() {
+        if (fps->isVisible()) {
+            fps->setProperty("pendingFrames", fps->property("pendingFrames").toInt() + 1);
+        }
+    });
+    QElapsedTimer elapsed;
+    elapsed.start();
+    QObject::connect(sampler, &QTimer::timeout, fps, [fps, idleText, elapsed]() mutable {
+        const auto ms = elapsed.restart();
+        const int frames = fps->property("pendingFrames").toInt();
+        fps->setProperty("pendingFrames", 0);
+        const double rate = frames > 0 && ms > 0 ? frames * 1000.0 / ms : -1.0;
+        const auto text = rate >= 0.0 ? QObject::tr("%1 FPS").arg(rate, 0, 'f', 1) : idleText;
+        if (fps->text() != text) fps->setText(text);
+        fps->SetRate(rate);
+    });
+    sampler->start(500);
+
+    scroll->setWidget(new SceneSectionStrip(scroll->viewport(), fpsSection, gameSection));
+
+    // Let the sections scroll without the standard QToolBar overflow extension.
     class FitScroll final : public QObject {
     public:
-        explicit FitScroll(QWidget* child) : QObject(child), child(child) {}
+        explicit FitScroll(QWidget* scroll) : QObject(scroll), scroll(scroll) {}
         bool eventFilter(QObject* watched, QEvent* event) override {
             if (event->type() == QEvent::Resize)
-                child->setGeometry(static_cast<QWidget*>(watched)->rect());
+                scroll->setGeometry(static_cast<QWidget*>(watched)->rect());
             return false;
         }
     private:
-        QWidget* child;
+        QWidget* scroll;
     };
+    scroll->setGeometry(toolbar->rect());
     toolbar->installEventFilter(new FitScroll(scroll));
     return toolbar;
+}
+
+QToolBar* CreateSceneDockToolbar(QWidget* parent, QOpenGLWidget* viewport)
+{
+    return CreateDockToolbar(parent, viewport, nullptr);
+}
+
+QToolBar* CreateGameDockToolbar(QWidget* parent, QOpenGLWidget* viewport, GameViewToolbar*& section)
+{
+    return CreateDockToolbar(parent, viewport, &section);
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -452,7 +553,7 @@ QComboBox* SceneOverlayToolbar::AddComboBox(const char* tooltip, int width)
     combo->setFocusPolicy(Qt::NoFocus);   // same as every other control here: the
                                           // viewport keeps keyboard focus
     combo->setCursor(Qt::PointingHandCursor);
-    combo->setFixedHeight(kControlHeight);
+    combo->setFixedHeight(dynamic_cast<SceneSectionStrip*>(parentWidget()) ? kDockControlSize : kControlHeight);
     if (width > 0) combo->setFixedWidth(width);
     if (tooltip)   combo->setToolTip(QString::fromUtf8(tooltip));
 
@@ -1213,7 +1314,7 @@ GameViewToolbar::GameViewToolbar(QWidget* parent)
     // Empty settings key: a pinned bar has no placement worth remembering.
     : SceneOverlayToolbar(parent, Qt::Horizontal, QString(), /*movable=*/false)
 {
-    m_combo = AddComboBox("Aspect ratio / resolution", 190);
+    m_combo = AddComboBox("Aspect ratio / resolution", 150);
 
     connect(m_combo, &QComboBox::currentIndexChanged, this, [this](int row) {
         if (!onIndexChanged || row < 0) return;

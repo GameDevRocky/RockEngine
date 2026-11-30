@@ -15,6 +15,7 @@
 #include "engine/rendering/core/AssetManager.hpp"
 #include "Editor.hpp"
 #include <QOpenGLWidget>
+#include <QStyle>
 #include <QToolBar>
 #include <QVBoxLayout>
 #include "dock-widgets/SceneToolbars.hpp"
@@ -69,7 +70,7 @@ void MainWindow::Init()
     auto* sceneLayout = new QVBoxLayout(sceneContent);
     sceneLayout->setContentsMargins(0, 0, 0, 0);
     sceneLayout->setSpacing(0);
-    sceneLayout->addWidget(CreateSceneDockToolbar(sceneContent));
+    sceneLayout->addWidget(CreateSceneDockToolbar(sceneContent, scene_view));
     sceneLayout->addWidget(scene_view, 1);
     sceneviewDock->setWidget(sceneContent);
    
@@ -78,7 +79,13 @@ void MainWindow::Init()
 
     gameviewDock = new QDockWidget("Game", viewportArea);
     gameviewDock->setObjectName("GameViewDock");
-    gameviewDock->setWidget(game_view);
+    auto* gameContent = new QWidget(gameviewDock);
+    auto* gameLayout = new QVBoxLayout(gameContent);
+    gameLayout->setContentsMargins(0, 0, 0, 0);
+    gameLayout->setSpacing(0);
+    gameLayout->addWidget(game_view->CreateToolbar(gameContent));
+    gameLayout->addWidget(game_view, 1);
+    gameviewDock->setWidget(gameContent);
     gameviewDock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
     viewportArea->addDockWidget(Qt::LeftDockWidgetArea, gameviewDock);
 
@@ -139,6 +146,11 @@ void MainWindow::Init()
     addDockWidget(Qt::TopDockWidgetArea, runtimeBarDock);
     runtimeBarDock->setObjectName("RuntimeBarDock");
     runtimeBarDock->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    // The main window reserves a dock separator below the bar; match it above the controls.
+    auto runtimeBarMargins = runtime_bar->contentsMargins();
+    runtimeBarMargins.setTop(runtimeBarMargins.bottom() +
+                             style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, this));
+    runtime_bar->setContentsMargins(runtimeBarMargins);
 
     consoleDock = new QDockWidget("Console", this);
     consoleDock->setWidget(console_widget);
