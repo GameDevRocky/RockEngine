@@ -46,32 +46,6 @@
 #include <cfloat>
 #include <algorithm>
 
-namespace {
-    void DrawFPS(){
-
-        ImGuiViewport* viewport = ImGui::GetMainViewport();
-        ImVec2 window_pos = ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10.0f,
-            viewport->WorkPos.y + 10.0f);
-            ImGuiIO& io = ImGui::GetIO();
-            TimeManager* timeManager = Engine::Get()->GetActiveContainer()->FindSystem<TimeManager>();
-            float dt = timeManager->UnscaledDeltaTime();
-            io.DeltaTime = (dt > 0.0f) ? dt : (1.0f / 60.0f);
-            ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-            ImGui::SetNextWindowBgAlpha(0.35f);
-            ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoDecoration |
-            ImGuiWindowFlags_AlwaysAutoResize |
-            ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoFocusOnAppearing |
-            ImGuiWindowFlags_NoNav |
-            ImGuiWindowFlags_NoMove;
-
-            if (ImGui::Begin("FPS Overlay", nullptr, window_flags)) {
-                ImGui::Text("FPS: %.1f", timeManager->GetFPS());
-                ImGui::End();
-            }
-        }
-    }
-
     // Grow the world-space AABB [mn, mx] to include this object's renderable/collider
     // extent and every descendant. Rotation is ignored (axis-aligned approximation),
     // which is fine for framing. `any` becomes true once a real extent was added.
@@ -167,33 +141,6 @@ void SceneViewGui::OnViewInitialized()
     imGuiInstance = new ImGuiInstance();
     imGuiInstance->Init();
     imGuiInstance->AddDrawCall([this](){DrawGizmos();});
-    imGuiInstance->AddDrawCall([this](){DrawFPS();});
-
-    // Two floating overlays: the tool palette (vertical) and the view options
-    // (horizontal), stacked with the options strip just above the palette.
-    // move() is the FIRST-RUN default only; RestorePlacement overwrites it with wherever
-    // the user last dragged the bar. These overlays are child widgets rather than docks
-    // or QToolBars, so QMainWindow::saveState() does not cover them and they persist
-    // themselves -- see SceneOverlayToolbar::SavePlacement.
-    if (!m_optionsToolbar) {
-        m_optionsToolbar = new SceneViewOptionsToolbar(this);
-        m_optionsToolbar->move(100, 40);
-        m_optionsToolbar->RestorePlacement();
-        m_optionsToolbar->show();
-    }
-    if (!m_tilePalette) {
-        m_tilePalette = new SceneTilePalette(this);
-        m_tilePalette->move(std::max(0, width() - m_tilePalette->width() - 16), 80);
-        m_tilePalette->RestorePlacement();
-    }
-    if (!m_toolsToolbar) {
-        m_toolsToolbar = new SceneToolsToolbar(this);
-        m_toolsToolbar->move(100, 80);
-        m_toolsToolbar->RestorePlacement();
-        m_toolsToolbar->show();
-    }
-    m_optionsToolbar->raise();
-    m_toolsToolbar->raise();
 
     std::cout << "SceneViewGui OpenGl Initialized. " << std::endl;
 }
@@ -211,21 +158,10 @@ bool SceneViewGui::IsSceneLightingEnabled() const
 void SceneViewGui::OnResized(int w, int h)
 {
     if (imGuiInstance) imGuiInstance->Resize(w, h, devicePixelRatioF());
-    if (m_toolsToolbar)   m_toolsToolbar->ClampToParent();
-    if (m_optionsToolbar) m_optionsToolbar->ClampToParent();
-    if (m_tilePalette) m_tilePalette->ClampToParent();
-}
-
-void SceneViewGui::SetTilePaletteEditor(const std::string& componentId)
-{
-    if (m_tilePalette) m_tilePalette->SetEditor(componentId);
 }
 
 void SceneViewGui::OnAfterPresent()
 {
-    // Nothing toolbar-related runs here any more: both bars follow engine
-    // events (GridSettings/GizmoSettings/GizmosManager all notify now), rather
-    // than being re-read every presented frame at the display's refresh rate.
     if (imGuiInstance) imGuiInstance->Render();
 }
 

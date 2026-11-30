@@ -26,6 +26,7 @@
 #include "engine/rendering/core/GizmosManager.hpp"
 #include "engine/rendering/core/GridSettings.hpp"
 #include "engine/rendering/core/AssetManager.hpp"
+#include "engine/rendering/core/Sprite.hpp"
 #include "engine/serialization/Registry.hpp"
 #include "engine/tilemap/TileSet.hpp"
 #include "utils/AssetThumbnails.hpp"
@@ -34,6 +35,13 @@
 #include "utils/IconMaps.h"
 
 #include <QBoxLayout>
+#include <QApplication>
+#include <QToolBar>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QWheelEvent>
+#include <QWidgetAction>
+#include <array>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QLabel>
@@ -45,75 +53,180 @@
 
 namespace {
 
-// Shared by both bars, so one #SceneNativeToolbar rule covers them.
-const char* kToolbarStyle =
-    "#SceneNativeToolbar {"
-    "  background-color: rgba(42, 42, 42, 235);"
-    "  border: 1px solid rgb(78, 78, 78);"
-    "  border-radius: 4px;"
-    "}"
-    "#SceneNativeToolbar QToolButton {"
-    "  color: white;"
-    "  background-color: rgb(51, 51, 51);"
-    "  border: 1px solid rgb(72, 72, 72);"
-    "  border-radius: 3px;"
-    "}"
-    "#SceneNativeToolbar QToolButton:hover {"
-    "  background-color: rgb(82, 174, 82);"
-    "}"
-    "#SceneNativeToolbar QToolButton:checked,"
-    "#SceneNativeToolbar QToolButton:pressed {"
-    "  background-color: rgb(66, 148, 66);"
-    "}"
-    "#SceneNativeToolbar QToolButton:disabled {"
-    "  color: rgb(120, 120, 120);"
-    "  background-color: rgb(45, 45, 45);"
-    "}"
-    "#SceneNativeToolbar QDoubleSpinBox,"
-    "#SceneNativeToolbar QSpinBox {"
-    "  color: white;"
-    "  background-color: rgb(51, 51, 51);"
-    "  border: 1px solid rgb(72, 72, 72);"
-    "  border-radius: 3px;"
-    "  selection-background-color: rgb(66, 148, 66);"
-    "}"
-    "#SceneNativeToolbar QComboBox {"
-    "  color: white;"
-    "  background-color: rgb(51, 51, 51);"
-    "  border: 1px solid rgb(72, 72, 72);"
-    "  border-radius: 3px;"
-    "  padding: 2px 6px;"
-    "}"
-    "#SceneNativeToolbar QComboBox:hover {"
-    "  border: 1px solid rgb(102, 102, 102);"
-    "}"
-    "#SceneNativeToolbar QComboBox::drop-down {"
-    "  border: none;"
-    "  width: 16px;"
-    "}"
-    "#SceneToolbarContents {"
-    "  background: transparent;"
-    "  border: none;"
-    "}"
-    "#SceneNativeToolbar #SceneToolbarCollapse {"
-    "  background: transparent;"
-    "  border: 1px solid transparent;"
-    "}"
-    "#SceneNativeToolbar #SceneToolbarCollapse:hover {"
-    "  background-color: rgb(59, 59, 59);"
-    "}";
+constexpr int kDockControlSize = 22;
 
-const char* kMenuStyle =
-    "QMenu {"
-    "  background-color: rgb(42, 42, 42);"
-    "  border: 1px solid rgb(78, 78, 78);"
-    "  border-radius: 4px;"
-    "  color: white;"
-    "  padding: 4px;"
-    "}"
-    "QMenu::item { padding: 4px 24px 4px 24px; border-radius: 3px; }"
-    "QMenu::item:selected { background-color: rgb(66, 148, 66); }"
-    "QMenu::item:disabled { color: rgb(120, 120, 120); }";
+class SceneToolbarScroll final : public QScrollArea {
+public:
+    using QScrollArea::QScrollArea;
+protected:
+    void wheelEvent(QWheelEvent* event) override {
+        const QPoint pixels = event->pixelDelta();
+        const QPoint angles = event->angleDelta();
+        const int delta = !pixels.isNull() ? (pixels.x() ? pixels.x() : pixels.y())
+            : (angles.x() ? angles.x() : angles.y()) / 3;
+        auto* bar = horizontalScrollBar();
+        bar->setValue(bar->value() - delta);
+        event->accept();
+    }
+};
+
+class SceneSectionHandle final : public QLabel {
+public:
+    explicit SceneSectionHandle(QWidget* section);
+protected:
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+private:
+    QPoint pressPosition;
+    bool dragging = false;
+};
+
+class SceneSectionStrip final : public QWidget {
+public:
+    explicit SceneSectionStrip(QWidget* parent);
+    void UpdateDrop(QWidget* section, const QPoint& globalPosition, bool commit);
+    void ClearDrop() { marker->hide(); }
+    SceneTilePalette* palette = nullptr;
+private:
+    void ApplyOrder();
+    QHBoxLayout* row;
+    QWidget* marker = nullptr;
+    std::array<QWidget*, 3> sections{};
+    std::array<int, 3> order{0, 1, 2};
+    const QStringList sectionIds{QStringLiteral("tools"), QStringLiteral("viewOptions"),
+                                 QStringLiteral("tilePalette")};
+};
+
+SceneSectionHandle::SceneSectionHandle(QWidget* section)
+    : QLabel(QStringLiteral("\u283f"), section)
+{
+    setCursor(Qt::OpenHandCursor);
+    setToolTip(QStringLiteral("Drag to reorder this section"));
+    setMargin(0);
+    setFixedWidth(12);
+    setAlignment(Qt::AlignCenter);
+    setObjectName(QStringLiteral("SceneToolbarGrip"));
+}
+
+void SceneSectionHandle::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() != Qt::LeftButton) return;
+    dragging = false;
+    pressPosition = event->globalPosition().toPoint();
+    setCursor(Qt::ClosedHandCursor);
+    event->accept();
+}
+
+void SceneSectionHandle::mouseMoveEvent(QMouseEvent* event)
+{
+    if (!(event->buttons() & Qt::LeftButton)) return;
+    const QPoint global = event->globalPosition().toPoint();
+    dragging = dragging || (global - pressPosition).manhattanLength() >= QApplication::startDragDistance();
+    auto* section = parentWidget();
+    if (dragging)
+        static_cast<SceneSectionStrip*>(section->parentWidget())->UpdateDrop(section, global, false);
+    event->accept();
+}
+
+void SceneSectionHandle::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() != Qt::LeftButton) return;
+    setCursor(Qt::OpenHandCursor);
+    auto* section = parentWidget();
+    auto* strip = static_cast<SceneSectionStrip*>(section->parentWidget());
+    if (dragging) strip->UpdateDrop(section, event->globalPosition().toPoint(), true);
+    strip->ClearDrop();
+    dragging = false;
+    event->accept();
+}
+
+SceneSectionStrip::SceneSectionStrip(QWidget* parent)
+    : QWidget(parent), row(new QHBoxLayout(this))
+{
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    row->setSpacing(2);
+    row->setSizeConstraint(QLayout::SetMinimumSize);
+    marker = new QWidget(this);
+    marker->setAttribute(Qt::WA_TransparentForMouseEvents);
+    marker->setObjectName(QStringLiteral("SceneToolbarDropIndicator"));
+    marker->setAttribute(Qt::WA_StyledBackground);
+    marker->hide();
+    palette = new SceneTilePalette(this);
+    sections = {new SceneToolsToolbar(this), new SceneViewOptionsToolbar(this), palette};
+
+    QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+    const auto saved = settings.value(QStringLiteral("sceneToolbars/sectionOrder")).toStringList();
+    if (saved.size() == static_cast<qsizetype>(order.size())) {
+        std::array<int, 3> restored{};
+        std::array<bool, 3> seen{};
+        bool valid = true;
+        for (qsizetype i = 0; i < saved.size(); ++i) {
+            const auto id = sectionIds.indexOf(saved[i]);
+            if (id < 0 || seen[id]) { valid = false; break; }
+            seen[id] = true;
+            restored[i] = static_cast<int>(id);
+        }
+        if (valid) order = restored;
+    }
+    ApplyOrder();
+}
+
+void SceneSectionStrip::ApplyOrder()
+{
+    for (auto* section : sections) row->removeWidget(section);
+    for (int id : order) row->addWidget(sections[id], 0, Qt::AlignVCenter);
+}
+
+void SceneSectionStrip::UpdateDrop(QWidget* section, const QPoint& globalPosition, bool commit)
+{
+    ClearDrop();
+    auto* viewport = parentWidget();
+    if (!viewport->rect().contains(viewport->mapFromGlobal(globalPosition))) return;
+    const QPoint local = mapFromGlobal(globalPosition);
+
+    // Permute only the visible slots; a hidden palette retains its index.
+    std::vector<size_t> slotsInUse;
+    std::vector<int> visible;
+    for (size_t slot = 0; slot < order.size(); ++slot) {
+        if (sections[order[slot]]->isHidden()) continue;
+        slotsInUse.push_back(slot);
+        visible.push_back(order[slot]);
+    }
+    const auto source = std::find_if(visible.begin(), visible.end(), [&](int id) {
+        return sections[id] == section;
+    });
+    if (source == visible.end()) return;
+    const int moved = *source;
+    visible.erase(source);
+    const auto destination = std::find_if(visible.begin(), visible.end(), [&](int id) {
+        return local.x() < sections[id]->geometry().center().x();
+    });
+    const int markerX = destination != visible.end() ? sections[*destination]->x() - 1
+        : visible.empty() ? section->x() : sections[visible.back()]->geometry().right() + 1;
+    visible.insert(destination, moved);
+    auto reordered = order;
+    for (size_t i = 0; i < visible.size(); ++i) reordered[slotsInUse[i]] = visible[i];
+    if (reordered == order) return;
+    if (!commit) {
+        const QRect clip = rect().intersected(QRect(mapFromParent(viewport->rect().topLeft()), viewport->size()));
+        if (clip.width() < 2) return;
+        marker->setGeometry(std::clamp(markerX, clip.left(), clip.right() - 1), 1, 2, height() - 2);
+        marker->raise();
+        marker->show();
+        return;
+    }
+    order = reordered;
+    ApplyOrder();
+
+    QStringList saved;
+    for (int id : order) saved.append(sectionIds[id]);
+    QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+    settings.setValue(QStringLiteral("sceneToolbars/sectionOrder"), saved);
+}
+
+
 
 // Set a checkable button without re-entering its clicked handler.
 //
@@ -172,6 +285,40 @@ void EditSetting(std::string settingKey, std::string text,
 
 } // namespace
 
+QToolBar* CreateSceneDockToolbar(QWidget* parent)
+{
+    auto* toolbar = new QToolBar(QStringLiteral("Scene"), parent);
+    toolbar->setObjectName(QStringLiteral("SceneDockToolbar"));
+    toolbar->setMovable(false);
+    toolbar->setFloatable(false);
+    toolbar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    toolbar->setFixedHeight(kDockControlSize);
+    auto* scroll = new SceneToolbarScroll(toolbar);
+    scroll->setObjectName(QStringLiteral("SceneToolbarRow"));
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidgetResizable(true);
+    scroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    scroll->setWidget(new SceneSectionStrip(scroll->viewport()));
+    // A direct layout avoids QToolBar's overflow extension button.
+    // QToolBar already owns its layout, so size the scroll viewport with the bar.
+    scroll->setGeometry(toolbar->rect());
+    class FitScroll final : public QObject {
+    public:
+        explicit FitScroll(QWidget* child) : QObject(child), child(child) {}
+        bool eventFilter(QObject* watched, QEvent* event) override {
+            if (event->type() == QEvent::Resize)
+                child->setGeometry(static_cast<QWidget*>(watched)->rect());
+            return false;
+        }
+    private:
+        QWidget* child;
+    };
+    toolbar->installEventFilter(new FitScroll(scroll));
+    return toolbar;
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // SceneOverlayToolbar
 // ═════════════════════════════════════════════════════════════════════════════
@@ -191,20 +338,24 @@ SceneOverlayToolbar::SceneOverlayToolbar(QWidget* parent, Qt::Orientation orient
     //
     // Starts faded: the bar has not been pointed at yet, and having it snap from opaque
     // to ghost on the first stray mouse movement looks like a glitch.
-    m_opacity = new QGraphicsOpacityEffect(this);
-    m_opacity->setOpacity(kUnfocusedOpacity);
-    setGraphicsEffect(m_opacity);
+    const bool embedded = dynamic_cast<SceneSectionStrip*>(parent) != nullptr;
+    if (!embedded) {
+        m_opacity = new QGraphicsOpacityEffect(this);
+        m_opacity->setOpacity(kUnfocusedOpacity);
+        setGraphicsEffect(m_opacity);
+    }
     if (m_movable) setCursor(Qt::OpenHandCursor);
     setAttribute(Qt::WA_StyledBackground, true);
-    setStyleSheet(QString::fromUtf8(kToolbarStyle));
+
 
     const bool horizontal = IsHorizontal();
     const auto direction  = horizontal ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
     const auto alignment  = horizontal ? Qt::AlignVCenter : Qt::AlignHCenter;
 
     auto* layout = new QBoxLayout(direction, this);
-    layout->setContentsMargins(6, 5, 6, 6);
-    layout->setSpacing(3);
+    if (embedded) layout->setContentsMargins(0, 0, 0, 0);
+    else layout->setContentsMargins(6, 5, 6, 6);
+    layout->setSpacing(embedded ? 1 : 3);
     layout->setAlignment(alignment);
     // Shrink-wrap: the bar is exactly as big as its controls, never stretched.
     layout->setSizeConstraint(QLayout::SetFixedSize);
@@ -212,20 +363,23 @@ SceneOverlayToolbar::SceneOverlayToolbar(QWidget* parent, Qt::Orientation orient
     // The grab area. Transparent for mouse events so the press falls through to
     // this widget's own handler rather than being eaten by the label.
     // Omitted on a pinned bar, where it would advertise a drag that does nothing.
-    if (m_movable) {
+    if (embedded) {
+        layout->addWidget(new SceneSectionHandle(this));
+    } else if (m_movable) {
         auto* handle = new QLabel(QString::fromUtf8(horizontal ? "⋮" : "•••"), this);
         handle->setAlignment(Qt::AlignCenter);
         if (horizontal) handle->setFixedWidth(10);
         else            handle->setFixedHeight(14);
         handle->setToolTip(QStringLiteral("Drag toolbar"));
         handle->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        handle->setStyleSheet("color: rgb(135, 135, 135); background: transparent;");
+        handle->setObjectName(QStringLiteral("SceneToolbarGrip"));
         layout->addWidget(handle);
     }
 
     m_collapse = new QToolButton(this);
     m_collapse->setObjectName(QStringLiteral("SceneToolbarCollapse"));
-    if (horizontal) m_collapse->setFixedSize(18, kControlHeight);
+    if (embedded)   m_collapse->setFixedSize(14, kDockControlSize);
+    else if (horizontal) m_collapse->setFixedSize(18, kControlHeight);
     else            m_collapse->setFixedSize(kIconWidth, 18);
     m_collapse->setFocusPolicy(Qt::NoFocus);
     m_collapse->setCursor(Qt::PointingHandCursor);
@@ -239,7 +393,7 @@ SceneOverlayToolbar::SceneOverlayToolbar(QWidget* parent, Qt::Orientation orient
     m_contents->setAttribute(Qt::WA_StyledBackground, true);
     m_controlsLayout = new QBoxLayout(direction, m_contents);
     m_controlsLayout->setContentsMargins(0, 0, 0, 0);
-    m_controlsLayout->setSpacing(3);
+    m_controlsLayout->setSpacing(embedded ? 1 : 3);
     m_controlsLayout->setAlignment(alignment);
     layout->addWidget(m_contents, 0, alignment);
 
@@ -249,7 +403,7 @@ SceneOverlayToolbar::SceneOverlayToolbar(QWidget* parent, Qt::Orientation orient
         const QStringList families = QFontDatabase::applicationFontFamilies(fontId);
         if (!families.empty()) {
             m_iconFont = QFont(families.front());
-            m_iconFont.setPixelSize(14);
+            m_iconFont.setPixelSize(embedded ? 11 : 14);
         }
     }
 }
@@ -279,7 +433,9 @@ QToolButton* SceneOverlayToolbar::AddButton(const char* icon, const char* toolti
 {
     auto* button = new QToolButton(this);
     button->setCheckable(true);
-    button->setFixedSize(kIconWidth, kControlHeight);
+    if (dynamic_cast<SceneSectionStrip*>(parentWidget()))
+        button->setFixedSize(kDockControlSize, kDockControlSize);
+    else button->setFixedSize(kIconWidth, kControlHeight);
     button->setFocusPolicy(Qt::NoFocus);
     button->setCursor(Qt::PointingHandCursor);
     button->setFont(m_iconFont);
@@ -300,15 +456,7 @@ QComboBox* SceneOverlayToolbar::AddComboBox(const char* tooltip, int width)
     if (width > 0) combo->setFixedWidth(width);
     if (tooltip)   combo->setToolTip(QString::fromUtf8(tooltip));
 
-    // The popup is a top-level window, NOT a child of #SceneNativeToolbar, so the
-    // stylesheet's descendant rules never reach it and it would render in the default
-    // palette -- a bright list hanging off a dark bar. Styling the view directly is what
-    // fixes that, and kMenuStyle is reused so the popup matches the toolbar's own menus.
-    auto* view = new QListView(combo);
-    view->setStyleSheet(QString::fromUtf8(kMenuStyle).replace("QMenu", "QListView")
-                        + "QListView::item { padding: 4px 8px; }"
-                          "QListView::item:selected { background-color: rgb(66, 148, 66); }");
-    combo->setView(view);
+    combo->setView(new QListView(combo));
 
     m_controlsLayout->addWidget(combo, 0, IsHorizontal() ? Qt::AlignVCenter : Qt::AlignHCenter);
     return combo;
@@ -327,7 +475,7 @@ void SceneOverlayToolbar::AddSeparator()
     // vertical rules between its groups, and vice versa.
     line->setFrameShape(IsHorizontal() ? QFrame::VLine : QFrame::HLine);
     line->setFrameShadow(QFrame::Plain);
-    line->setStyleSheet("color: rgb(78, 78, 78);");
+    line->setObjectName(QStringLiteral("SceneToolbarSeparator"));
     m_controlsLayout->addWidget(line);
 }
 
@@ -339,6 +487,7 @@ void SceneOverlayToolbar::BindFloatProperty(std::function<float()> getter,
     auto property = std::unique_ptr<PropertyWidget<float>>(PropertyFactory::Create<float>(desc));
     QWidget* editor = property->GetWidget();
     editor->setFixedWidth(IsHorizontal() ? kFieldWidthHorizontal : kIconWidth);
+    if (dynamic_cast<SceneSectionStrip*>(parentWidget())) editor->setFixedHeight(kDockControlSize);
     editor->setToolTip(QString::fromUtf8(tooltip));
 
     property->onChanged = [getter, setter](float value) {
@@ -383,7 +532,7 @@ void SceneOverlayToolbar::SetCollapsed(bool collapsed)
 void SceneOverlayToolbar::ClampToParent()
 {
     QWidget* boundsWidget = parentWidget();
-    if (!boundsWidget) return;
+    if (!boundsWidget || dynamic_cast<SceneSectionStrip*>(boundsWidget)) return;
 
     QPoint target = pos();
     target.setX(std::clamp(target.x(), 0, std::max(0, boundsWidget->width() - width())));
@@ -423,7 +572,7 @@ void SceneOverlayToolbar::mouseMoveEvent(QMouseEvent* event)
 
 void SceneOverlayToolbar::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton) {
+    if (m_dragging && event->button() == Qt::LeftButton) {
         m_dragging = false;
         setCursor(Qt::OpenHandCursor);
         SavePlacement();
@@ -499,7 +648,7 @@ void SceneOverlayToolbar::RestorePlacement()
 // ═════════════════════════════════════════════════════════════════════════════
 
 SceneToolsToolbar::SceneToolsToolbar(QWidget* parent)
-    : SceneOverlayToolbar(parent, Qt::Vertical, QStringLiteral("tools"))
+    : SceneOverlayToolbar(parent, Qt::Horizontal, QStringLiteral("tools"), /*movable=*/false)
 {
     m_hand = AddButton(ICON_FA_HAND, "Hand tool");
     connect(m_hand, &QToolButton::clicked, this, [] {
@@ -695,10 +844,9 @@ void SceneToolsToolbar::Refresh()
     SetChecked(m_collider,  gizmos->GetEditMode() == GizmosManager::EditMode::Collider);
     SetChecked(m_tilemap,   gizmos->GetEditMode() == GizmosManager::EditMode::Tilemap);
 
-    if (auto* sceneView = qobject_cast<SceneViewGui*>(parentWidget()))
-        sceneView->SetTilePaletteEditor(
-            hasTilemap && gizmos->GetEditMode() == GizmosManager::EditMode::Tilemap
-                ? tileEditor->GetID() : std::string{});
+    if (auto* strip = dynamic_cast<SceneSectionStrip*>(parentWidget()))
+        strip->palette->SetEditor(hasTilemap && gizmos->GetEditMode() == GizmosManager::EditMode::Tilemap
+            ? tileEditor->GetID() : std::string{});
 
     if (sizeChanged) {
         adjustSize();
@@ -706,55 +854,67 @@ void SceneToolsToolbar::Refresh()
     }
 }
 
+namespace {
+QPixmap TilePaletteThumbnail(const std::string& spriteId, bool erase)
+{
+    if (!erase) return spriteId.empty() ? QPixmap{} : AssetThumbnails::forSpritePreview(spriteId);
+    QPixmap icon(42, 42);
+    icon.fill(QColor(55, 55, 55));
+    QPainter painter(&icon);
+    painter.setPen(QPen(QColor(240, 110, 95), 3));
+    painter.drawLine(8, 8, 34, 34);
+    return icon;
+}
+}
+
 SceneTilePalette::SceneTilePalette(QWidget* parent)
-    : SceneOverlayToolbar(parent, Qt::Vertical, QStringLiteral("tilePalette"))
+    : SceneOverlayToolbar(parent, Qt::Horizontal, QStringLiteral("tilePalette"), /*movable=*/false)
 {
     setObjectName("SceneTilePalette");
-    setStyleSheet(QString::fromUtf8(kToolbarStyle)
-        .replace("#SceneNativeToolbar", "#SceneTilePalette") +
-        "#SceneTilePalette { background: rgb(42,42,42); border: 1px solid rgb(78,78,78); border-radius: 5px; }"
-        "#SceneTilePalette QLabel { color: white; border: none; }"
-        "#SceneTilePalette QListWidget { background: rgb(35,35,35); color: white; border: 1px solid rgb(72,72,72); }"
-        "#SceneTilePalette QListWidget::item:selected { background: rgb(66,148,66); }");
 
-    auto* title = new QLabel("Tile Palette", this);
-    title->setAlignment(Qt::AlignCenter);
-    AddControl(title);
-
-    m_list = new QListWidget(this);
-    m_list->setObjectName("SceneTilePaletteList");
-    m_list->setViewMode(QListView::IconMode);
-    m_list->setIconSize(QSize(42, 42));
-    m_list->setGridSize(QSize(70, 70));
-    m_list->setResizeMode(QListView::Adjust);
-    m_list->setMovement(QListView::Static);
-    m_list->setWrapping(true);
-    m_list->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_list->setFixedSize(228, 160);
-    AddControl(m_list);
-    connect(m_list, &QListWidget::itemSelectionChanged, this, [this] {
-        if (auto* item = m_list->currentItem()) {
+    const int height = dynamic_cast<SceneSectionStrip*>(parent) ? kDockControlSize : kControlHeight;
+    m_tilePickerButton = new QToolButton(this);
+    m_tilePickerButton->setObjectName("SceneTilePickerButton");
+    m_tilePickerButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_tilePickerButton->setIconSize(QSize(16, 16));
+    m_tilePickerButton->setFixedHeight(height);
+    m_tilePickerButton->setToolTip("Select tile (None erases)");
+    AddControl(m_tilePickerButton);
+    connect(m_tilePickerButton, &QToolButton::clicked, this, [this] {
+        const auto noneId = std::to_string(EMPTY_TILE_ID);
+        std::vector<std::pair<std::string, std::string>> items{{"None", noneId}};
+        for (const auto& [id, name, spriteId] : m_tiles)
+            items.emplace_back(name, std::to_string(id));
+        auto* picker = new AssetPickerWidget(std::move(items),
+            [tiles = m_tiles, noneId](const std::string& id) {
+                if (id == noneId) return TilePaletteThumbnail({}, true);
+                for (const auto& [tileId, name, spriteId] : tiles)
+                    if (std::to_string(tileId) == id) return TilePaletteThumbnail(spriteId, false);
+                return QPixmap{};
+            }, nullptr, m_tilePickerButton);
+        picker->setFixedSize(360, 260);
+        picker->setCellSize(36);
+        picker->setSelectedId(std::to_string(TilePaintState::Get().selectedTileId));
+        picker->onSelected = [this](const std::string& id) {
             m_userSelectedTile = true;
-            TilePaintState::Get().selectedTileId = static_cast<TileId>(item->data(Qt::UserRole).toUInt());
-        }
+            TilePaintState::Get().selectedTileId = QString::fromStdString(id).toUInt();
+            m_built = false;
+            Refresh();
+        };
+        picker->showAt(m_tilePickerButton->mapToGlobal(QPoint(0, m_tilePickerButton->height())));
     });
 
-    auto* brushRow = new QWidget(this);
-    auto* brushLayout = new QHBoxLayout(brushRow);
-    brushLayout->setContentsMargins(0, 0, 0, 0);
-    brushLayout->addWidget(new QLabel("Paint size", brushRow));
-    m_brushSize.reset(PropertyFactory::Create<float>(
-        Properties::PropDesc().Tag(Properties::Tags::INT).Range(1.0f, 16.0f).Step(1.0f)));
-    QWidget* brushEditor = m_brushSize->GetWidget();
+    auto* brushEditor = new QSpinBox(this);
     brushEditor->setObjectName("SceneTileBrushSize");
-    brushEditor->setFixedWidth(76);
-    brushEditor->setToolTip("Square brush width in cells");
-    m_brushSize->SetValue(static_cast<float>(TilePaintState::Get().brushSize));
-    m_brushSize->onChanged = [](float size) {
-        TilePaintState::Get().brushSize = static_cast<int>(size);
-    };
-    brushLayout->addWidget(brushEditor);
-    AddControl(brushRow);
+    brushEditor->setRange(1, 16);
+    brushEditor->setValue(TilePaintState::Get().brushSize);
+    brushEditor->setFixedHeight(height);
+    brushEditor->setToolTip("Paint size (cells)");
+    brushEditor->setAccessibleName("Paint size");
+    connect(brushEditor, &QSpinBox::valueChanged, this, [](int size) {
+        TilePaintState::Get().brushSize = size;
+    });
+    AddControl(brushEditor);
 
     m_refreshTimer = new QTimer(this);
     m_refreshTimer->setInterval(250);
@@ -794,9 +954,28 @@ void SceneTilePalette::Refresh()
     std::vector<std::tuple<TileId, std::string, std::string>> tiles;
     if (set) {
         for (const auto& [id, tile] : set->GetTiles()) {
-            const std::string previewSprite = !tile.defaultSpriteId.empty()
-                ? tile.defaultSpriteId
-                : (tile.autoTileRules.empty() ? std::string{} : tile.autoTileRules.front().spriteId);
+            const auto canPreview = [](const std::string& spriteId) {
+                auto* sprite = spriteId.empty() ? nullptr : AssetManager::Get().GetSprite(spriteId);
+                return sprite && sprite->GetTexture();
+            };
+            std::string previewSprite;
+            if (canPreview(tile.defaultSpriteId)) {
+                previewSprite = tile.defaultSpriteId;
+            } else {
+                for (const auto& rule : tile.autoTileRules) {
+                    if (rule.outputType != TileOutputType::Fixed) {
+                        const auto candidate = std::find_if(rule.spriteIds.begin(), rule.spriteIds.end(), canPreview);
+                        if (candidate != rule.spriteIds.end()) {
+                            previewSprite = *candidate;
+                            break;
+                        }
+                    }
+                    if (canPreview(rule.spriteId)) {
+                        previewSprite = rule.spriteId;
+                        break;
+                    }
+                }
+            }
             tiles.emplace_back(id, tile.name, previewSprite);
         }
         std::sort(tiles.begin(), tiles.end());
@@ -815,31 +994,16 @@ void SceneTilePalette::Refresh()
     if (selected == EMPTY_TILE_ID && !m_userSelectedTile && !m_tiles.empty())
         selected = std::get<0>(m_tiles.front());
 
-    QSignalBlocker blocker(m_list);
-    m_list->clear();
-    auto* none = new QListWidgetItem("None", m_list);
-    none->setData(Qt::UserRole, static_cast<uint>(EMPTY_TILE_ID));
-    none->setToolTip("Erase tiles");
-    QPixmap eraseIcon(42, 42);
-    eraseIcon.fill(QColor(55, 55, 55));
-    QPainter painter(&eraseIcon);
-    painter.setPen(QPen(QColor(240, 110, 95), 3));
-    painter.drawLine(8, 8, 34, 34);
-    painter.end();
-    none->setIcon(QIcon(eraseIcon));
-
+    QString label = QStringLiteral("None");
+    std::string previewSprite;
     for (const auto& [id, name, spriteId] : m_tiles) {
-        auto* item = new QListWidgetItem(QString::fromStdString(name), m_list);
-        item->setData(Qt::UserRole, static_cast<uint>(id));
-        item->setToolTip(QString("%1 (ID %2)").arg(QString::fromStdString(name)).arg(id));
-        if (!spriteId.empty()) item->setIcon(QIcon(AssetThumbnails::forSprite(spriteId)));
+        if (id != selected) continue;
+        label = QString::fromStdString(name);
+        previewSprite = spriteId;
+        break;
     }
-    for (int i = 0; i < m_list->count(); ++i) {
-        if (m_list->item(i)->data(Qt::UserRole).toUInt() == selected) {
-            m_list->setCurrentRow(i);
-            break;
-        }
-    }
+    m_tilePickerButton->setText(label);
+    m_tilePickerButton->setIcon(QIcon(TilePaletteThumbnail(previewSprite, selected == EMPTY_TILE_ID)));
     TilePaintState::Get().selectedTileId = selected;
 }
 
@@ -848,7 +1012,7 @@ void SceneTilePalette::Refresh()
 // ═════════════════════════════════════════════════════════════════════════════
 
 SceneViewOptionsToolbar::SceneViewOptionsToolbar(QWidget* parent)
-    : SceneOverlayToolbar(parent, Qt::Horizontal, QStringLiteral("viewOptions"))
+    : SceneOverlayToolbar(parent, Qt::Horizontal, QStringLiteral("viewOptions"), /*movable=*/false)
 {
     m_lighting = AddButton(ICON_FA_LIGHTBULB,
                            "Lighting\nOff renders the Scene view unshaded. The Game view "
@@ -972,7 +1136,6 @@ void SceneViewOptionsToolbar::ShowGizmoMenu()
     auto& settings = GizmoSettings::Get();
 
     QMenu menu(this);
-    menu.setStyleSheet(QString::fromUtf8(kMenuStyle));
 
     // Built by looping to Count rather than listed here, so adding a category in
     // GizmoSettings shows up without an edit on this side.

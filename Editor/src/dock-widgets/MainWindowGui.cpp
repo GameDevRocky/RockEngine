@@ -15,6 +15,9 @@
 #include "engine/rendering/core/AssetManager.hpp"
 #include "Editor.hpp"
 #include <QOpenGLWidget>
+#include <QToolBar>
+#include <QVBoxLayout>
+#include "dock-widgets/SceneToolbars.hpp"
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent){}
 MainWindow::~MainWindow() = default;
@@ -62,7 +65,13 @@ void MainWindow::Init()
 
     sceneviewDock = new QDockWidget("Scene", viewportArea);
     sceneviewDock->setObjectName("SceneViewDock");
-    sceneviewDock->setWidget(scene_view);
+    auto* sceneContent = new QWidget(sceneviewDock);
+    auto* sceneLayout = new QVBoxLayout(sceneContent);
+    sceneLayout->setContentsMargins(0, 0, 0, 0);
+    sceneLayout->setSpacing(0);
+    sceneLayout->addWidget(CreateSceneDockToolbar(sceneContent));
+    sceneLayout->addWidget(scene_view, 1);
+    sceneviewDock->setWidget(sceneContent);
    
     sceneviewDock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
     viewportArea->addDockWidget(Qt::LeftDockWidgetArea, sceneviewDock);

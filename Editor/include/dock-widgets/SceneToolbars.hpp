@@ -27,12 +27,10 @@ class QSpinBox;
 class QTimer;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Floating toolbars overlaid on the Scene view.
-//
-// These are plain QWidgets absolutely positioned over the GL viewport, not
-// QToolBars and not docks -- they are children of SceneViewGui and are dragged
-// around inside it. Nothing about that is automatic: the host has to construct
-// them, and re-clamp them on resize.
+class QToolBar;
+QToolBar* CreateSceneDockToolbar(QWidget* parent);
+
+// Shared widgets for dock toolbar sections and standalone overlays.
 //
 // No Q_OBJECT anywhere in this file. Nothing here declares a signal; every
 // connect() is to a lambda, for which the sender's own metaobject suffices.
@@ -201,8 +199,7 @@ private:
     std::string m_componentId;
     std::string m_tileSetId;
     std::vector<std::tuple<TileId, std::string, std::string>> m_tiles;
-    QListWidget* m_list = nullptr;
-    std::unique_ptr<PropertyWidget<float>> m_brushSize;
+    QToolButton* m_tilePickerButton = nullptr;
     QTimer* m_refreshTimer = nullptr;
     bool m_built = false;
     bool m_userSelectedTile = false;

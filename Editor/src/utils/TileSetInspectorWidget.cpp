@@ -109,7 +109,7 @@ public:
         m_button->setToolTip(QString("Tile ID %1").arg(value.id));
         m_thumbnail->clear();
         if (!value.defaultSpriteId.empty()) {
-            const QPixmap pixmap = AssetThumbnails::forSprite(value.defaultSpriteId);
+            const QPixmap pixmap = AssetThumbnails::forSpritePreview(value.defaultSpriteId);
             if (!pixmap.isNull())
                 m_thumbnail->setPixmap(pixmap.scaled(28, 28, Qt::KeepAspectRatio,
                                                      Qt::SmoothTransformation));
@@ -310,7 +310,7 @@ public:
             for (const auto& option : value.options) {
                 QIcon icon;
                 if (!option.defaultSpriteId.empty())
-                    icon = QIcon(AssetThumbnails::forSprite(option.defaultSpriteId));
+                    icon = QIcon(AssetThumbnails::forSpritePreview(option.defaultSpriteId));
                 auto* action = menu->addAction(icon,
                     QString("%1 (ID %2)").arg(QString::fromStdString(option.name)).arg(option.id));
                 QObject::connect(action, &QAction::triggered, cell,
@@ -532,7 +532,7 @@ void TileSetInspectorWidget::RefreshTiles()
     std::vector<TileSetTileEntry> entries;
     for (TileId id : ids) {
         const Tile& tile = *m_tileSet->GetTile(id);
-        entries.push_back({id, tile.name, tile.defaultSpriteId, id == selected});
+        entries.push_back({id, tile.name, AssetThumbnails::tilePreviewSpriteId(tile), id == selected});
     }
     m_tiles->SetValue(entries);
     SelectTile(selected);
@@ -565,7 +565,7 @@ void TileSetInspectorWidget::RefreshRules()
     if (!tile) return;
     std::vector<TileSetTileOption> options;
     for (const auto& [id, candidate] : m_tileSet->GetTiles())
-        options.push_back({id, candidate.name, candidate.defaultSpriteId});
+        options.push_back({id, candidate.name, AssetThumbnails::tilePreviewSpriteId(candidate)});
     std::sort(options.begin(), options.end(), [](const auto& a, const auto& b) {
         return a.id < b.id;
     });

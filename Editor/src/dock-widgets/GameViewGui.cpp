@@ -1,6 +1,6 @@
 #include "dock-widgets/GameViewGui.hpp"
-#include "dock-widgets/SceneToolbars.hpp"
-#include <QStringList>
+#include "utils/PropertyWidget.hpp"
+#include <QComboBox>
 #include <QDebug>
 #include "engine/debug/Console.hpp"
 #include "engine/core/InputManager.hpp"
@@ -97,12 +97,8 @@ void GameViewGui::OnViewInitialized()
     imGuiInstance->Init();
     imGuiInstance->AddDrawCall([this](){ DrawNoCameraOverlay(); });
 
-    BuildToolBar();
-
-    // Default to Free Aspect: fill the panel instead of letterboxing to the
-    // camera's authored aspect. Matches Unity's default and fixes the image not
-    // filling the Game view widget out of the box.
-    ApplyAspectPreset(0);
+    // The Runtime Bar can choose a preset before this viewport is initialized.
+    ApplyAspectPreset(aspectPresetIndex);
     ApplyCursorState();
 
     std::cout << "GameViewGui OpenGL Initialized. " << std::endl;
@@ -111,8 +107,6 @@ void GameViewGui::OnViewInitialized()
 void GameViewGui::OnResized(int w, int h)
 {
     if (imGuiInstance) imGuiInstance->Resize(w, h, devicePixelRatioF());
-    // Pinned to the corner, but the panel can still shrink under it.
-    if (m_toolbar) m_toolbar->ClampToParent();
 }
 
 void GameViewGui::OnAfterPresent()
@@ -222,25 +216,22 @@ void GameViewGui::ApplyAspectPreset(int index)
     }
 }
 
-void GameViewGui::BuildToolBar()
+std::unique_ptr<DropdownPropertyWidget> GameViewGui::CreateAspectPresetDropdown()
 {
-    if (m_toolbar) return;
+    Properties::PropDesc desc;
+    desc.Tag(Properties::Tags::DROPDOWN);
+    desc.dropdownOptions.reserve(kPresetCount);
+    for (int index = 0; index < kPresetCount; ++index)
+        desc.dropdownOptions.emplace_back(kPresets[index].label, index);
 
-    m_toolbar = new GameViewToolbar(this);
-
-    QStringList labels;
-    labels.reserve(kPresetCount);
-    for (int i = 0; i < kPresetCount; ++i)
-        labels << QString::fromUtf8(kPresets[i].label);
-    m_toolbar->SetItems(labels, kFirstResolutionIndex);
-
-    m_toolbar->onIndexChanged = [this](int index) { ApplyAspectPreset(index); };
-    m_toolbar->SetCurrentIndex(aspectPresetIndex);
-
-    // Same corner the ImGui bar occupied.
-    m_toolbar->move(8, 8);
-    m_toolbar->show();
-    m_toolbar->raise();
+    auto dropdown = std::make_unique<DropdownPropertyWidget>(desc);
+    auto* combo = static_cast<QComboBox*>(dropdown->GetWidget());
+    combo->insertSeparator(kFirstResolutionIndex);
+    dropdown->SetValue(aspectPresetIndex);
+    dropdown->onChanged = [view = QPointer<GameViewGui>(this)](int index) {
+        if (view) view->ApplyAspectPreset(index);
+    };
+    return dropdown;
 }
 
 void GameViewGui::DrawNoCameraOverlay()

@@ -86,7 +86,6 @@ private:
     QListView*              gridView          = nullptr;
     QFileSystemModel*       model             = nullptr;
     AssetFilterProxyModel*  proxy             = nullptr;
-    QWidget*                navBar            = nullptr;
     QHBoxLayout*            breadcrumbLayout  = nullptr;
     QString                 currentPath;
     QString                 projectDirectory;

@@ -7,9 +7,10 @@
 #include "engine/rendering/views/GameRenderView.hpp"
 #include "utils/ImGuiInstance.hpp"
 #include "Engine.hpp"
+#include <memory>
 using namespace EngineUtils;
 
-class GameViewToolbar;
+class DropdownPropertyWidget;
 
 class GameViewGui : public ViewportWidget {
     Q_OBJECT
@@ -23,6 +24,7 @@ public:
         return instance;
     }
     void Init();
+    std::unique_ptr<DropdownPropertyWidget> CreateAspectPresetDropdown();
     explicit GameViewGui(QWidget* parent = nullptr);
 
 protected:
@@ -43,8 +45,6 @@ protected:
     bool eventFilter(QObject* obj, QEvent* event) override;
 
 private:
-    // Fills the aspect/resolution selector and wires it to ApplyAspectPreset.
-    void BuildToolBar();
     // Centered notice shown when no Camera is resolving for the Game view.
     void DrawNoCameraOverlay();
     void ApplyAspectPreset(int index);
@@ -53,10 +53,6 @@ private:
 
     GameRenderView* gameView = nullptr;   // borrowed; same object as ViewportWidget::view
     ImGuiInstance* imGuiInstance = nullptr;
-    // Unity-style aspect/resolution selector. A real widget rather than an ImGui combo
-    // drawn into the GL frame, so it gets the platform popup, keyboard handling and
-    // hit-testing for free instead of competing with the viewport for mouse input.
-    GameViewToolbar* m_toolbar = nullptr;
     int aspectPresetIndex = 0;            // index into kPresets (0 == Free Aspect)
 
     int m_cursorSubscription = -1;

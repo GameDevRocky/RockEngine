@@ -58,22 +58,6 @@ FolderViewGui::FolderViewGui(QWidget* parent) : QWidget(parent), currentPath(PRO
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    navBar = new QWidget(this);
-    navBar->setFixedHeight(24);
-    navBar->setStyleSheet("background: transparent; border-bottom: 1px solid #2f2f2f;");
-    QHBoxLayout* navLayout = new QHBoxLayout(navBar);
-    navLayout->setContentsMargins(8, 1, 8, 1);
-    navLayout->setSpacing(4);
-
-    breadcrumbLayout = new QHBoxLayout();
-    breadcrumbLayout->setContentsMargins(0, 0, 0, 0);
-    breadcrumbLayout->setSpacing(2);
-
-    navLayout->addLayout(breadcrumbLayout, 1);
-    navBar->setLayout(navLayout);
-
-    mainLayout->addWidget(navBar);
-
     // Create file system model
     model = new QFileSystemModel(this);
     model->setRootPath(projectDirectory);
@@ -125,7 +109,12 @@ FolderViewGui::FolderViewGui(QWidget* parent) : QWidget(parent), currentPath(PRO
     auto* footerLayout = new QHBoxLayout(footer);
     footerLayout->setContentsMargins(8, 2, 8, 2);
     footerLayout->setSpacing(6);
-    footerLayout->addStretch();
+
+    breadcrumbLayout = new QHBoxLayout();
+    breadcrumbLayout->setContentsMargins(0, 0, 0, 0);
+    breadcrumbLayout->setSpacing(2);
+    footerLayout->addLayout(breadcrumbLayout, 1);
+
     footerLayout->addWidget(new QLabel("Size", footer));
     m_cellSizeSlider = new QSlider(Qt::Horizontal, footer);
     m_cellSizeSlider->setObjectName("FolderCellSizeSlider");

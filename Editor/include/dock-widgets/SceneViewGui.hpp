@@ -45,7 +45,6 @@ public:
     // the view. Public so other panels (e.g. the Hierarchy) can trigger "frame
     // selected" via SceneViewGui::Get()->FrameSelection().
     void FrameSelection();
-    void SetTilePaletteEditor(const std::string& componentId);
 
 protected:
     void DrawGizmos();
@@ -101,13 +100,6 @@ private:
     EditorRenderView* editorView = nullptr;   // borrowed; same object as ViewportWidget::view
     ImGuiInstance* imGuiInstance = nullptr;
     std::unique_ptr<SceneEditController> editController;
-
-    // Floating overlays parented to this widget (see SceneToolbars.hpp). They
-    // are not in any layout, so they need constructing here and re-clamping on
-    // resize -- but nothing per frame: both follow engine events.
-    SceneToolsToolbar* m_toolsToolbar = nullptr;
-    SceneViewOptionsToolbar* m_optionsToolbar = nullptr;
-    SceneTilePalette* m_tilePalette = nullptr;
 
     QPoint lastMousePos;
     bool isPanning = false;

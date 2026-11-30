@@ -13,14 +13,21 @@ QWidget
     font-size: 10px;
 }
 
-#RuntimeBar
-{
-    background: rgb(18, 18, 18);
+
+QLabel#GameViewAspectLabel {
+    background: transparent;
+    font-weight: bold;
+    padding-left: 8px;
 }
 
 #BackgroundTasksPopup {
     background: rgb(38, 38, 39);
     border: 1px solid rgb(58, 58, 60);
+    border-radius: 8px;
+}
+
+QComboBox#GameViewAspectDropdown QAbstractItemView {
+    border: none;
     border-radius: 8px;
 }
 
@@ -42,8 +49,32 @@ QPushButton#BackgroundTasksButton {
     padding: 0px;
 }
 
-QPushButton#BackgroundTasksButton:hover {
-    background: rgb(20, 20, 20);
+QComboBox#GameViewAspectDropdown {
+    /* Anchor the list below the control instead of aligning the selected row with it. */
+    combobox-popup: 0;
+    border: none;
+    border-radius: 6px;
+    padding: 0px 22px 0px 8px;
+}
+
+QComboBox#GameViewAspectDropdown::drop-down {
+    width: 18px;
+    padding-right: 0px;
+}
+
+QComboBox#GameViewAspectDropdown::down-arrow {
+    image: none;
+    width: 0px;
+    height: 0px;
+}
+QComboBox#GameViewAspectDropdown:focus {
+    background: transparent;
+}
+
+QPushButton#BackgroundTasksButton:hover,
+QComboBox#GameViewAspectDropdown:hover,
+QComboBox#GameViewAspectDropdown:on {
+    background: rgba(95, 95, 98, 80);
 }
 
 QPushButton#BackgroundTasksButton:pressed {
@@ -1104,6 +1135,102 @@ QTreeView::branch:open:has-children
 
 
 /*===========================================================================
+ * Scene toolbar
+ *===========================================================================*/
+QToolBar#SceneDockToolbar {
+    border: none;
+    margin: 0;
+    padding: 0;
+    spacing: 0;
+}
+
+QScrollArea#SceneToolbarRow {
+    border: none;
+    padding: 0;
+}
+
+QWidget#SceneNativeToolbar,
+QWidget#SceneToolbarContents,
+QLabel#SceneToolbarGrip {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+
+QLabel#SceneToolbarGrip {
+    color: rgb(160, 160, 160);
+}
+
+QFrame#SceneToolbarSeparator {
+    color: rgb(74, 74, 74);
+    background: transparent;
+}
+
+QScrollArea#SceneToolbarRow QToolButton,
+QScrollArea#SceneToolbarRow QSpinBox,
+QScrollArea#SceneToolbarRow QDoubleSpinBox {
+    background: rgb(51, 51, 51);
+    border: none;
+    border-radius: 2px;
+    color: palette(text);
+    padding: 0 4px;
+    selection-background-color: rgb(86, 86, 86);
+}
+
+QScrollArea#SceneToolbarRow QSpinBox:hover,
+QScrollArea#SceneToolbarRow QSpinBox:focus,
+QScrollArea#SceneToolbarRow QDoubleSpinBox:hover,
+QScrollArea#SceneToolbarRow QDoubleSpinBox:focus {
+    background: rgb(66, 66, 66);
+}
+
+QScrollArea#SceneToolbarRow QToolButton {
+    background: rgb(43, 43, 43);
+    padding: 0;
+}
+
+QScrollArea#SceneToolbarRow QToolButton::menu-indicator {
+    image: none;
+}
+
+QScrollArea#SceneToolbarRow QToolButton:hover,
+QScrollArea#SceneToolbarRow QToolButton:focus {
+    background: rgb(58, 58, 58);
+}
+
+QScrollArea#SceneToolbarRow QToolButton:checked,
+QScrollArea#SceneToolbarRow QToolButton:pressed {
+    background: rgb(68, 68, 68);
+}
+
+QScrollArea#SceneToolbarRow QToolButton:disabled {
+    background: rgb(37, 37, 37);
+    color: rgb(120, 120, 120);
+}
+
+QWidget#SceneToolbarDropIndicator {
+    background: rgb(87, 126, 100);
+    border: none;
+}
+
+QWidget#SceneTilePalette {
+    background: palette(window);
+    border: 1px solid rgb(64, 64, 64);
+}
+
+QScrollArea#SceneToolbarRow QWidget#SceneTilePalette {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+
+QListWidget#SceneTilePaletteList::item:hover,
+QListWidget#SceneTilePaletteList::item:selected {
+    background: rgb(66, 66, 66);
+    color: palette(text);
+}
+
+/*===========================================================================
  * SceneTree
  *===========================================================================*/
 SceneTree
@@ -1311,6 +1438,7 @@ QLineEdit#ColorHexEdit:focus {
  * Console message cards
  *===========================================================================*/
 QWidget#MessageRoot {
+
     background: palette(window);
     border: 1px solid rgb(53, 53, 56);
     border-left: 1px solid rgb(137, 137, 143);

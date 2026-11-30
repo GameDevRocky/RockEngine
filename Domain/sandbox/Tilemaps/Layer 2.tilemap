@@ -790,6 +790,12 @@ cells:
   - x: 1
     y: 4
     tileId: 1
+  - x: 2
+    y: 4
+    tileId: 1
+  - x: 3
+    y: 4
+    tileId: 1
   - x: 8
     y: 4
     tileId: 1
@@ -839,6 +845,12 @@ cells:
     y: 5
     tileId: 1
   - x: 1
+    y: 5
+    tileId: 1
+  - x: 2
+    y: 5
+    tileId: 1
+  - x: 3
     y: 5
     tileId: 1
   - x: 10

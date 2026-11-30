@@ -1590,9 +1590,10 @@ private:
             thumbGen = [](const std::string& id) { return AssetThumbnails::forSprite(id); };
         else if (m_desc.tag == Properties::Tags::TEXTURE)
             thumbGen = [](const std::string& id) { return AssetThumbnails::forTexture(id); };
+        else if (m_desc.tag == Properties::Tags::TILESET)
+            thumbGen = [](const std::string& id) { return AssetThumbnails::forTileSet(id); };
         else if (m_desc.tag == Properties::Tags::SCRIPT ||
-                 m_desc.tag == Properties::Tags::TILEMAP ||
-                 m_desc.tag == Properties::Tags::TILESET)
+                 m_desc.tag == Properties::Tags::TILEMAP)
             // Scripts have no visual thumbnail — the fallback file icon is used.
             thumbGen = nullptr;
         else
@@ -1726,6 +1727,7 @@ private:
         if (m_desc.tag == Properties::Tags::TEXTURE)  return AssetThumbnails::forTexture(m_currentId);
         if (m_desc.tag == Properties::Tags::SPRITE)   return AssetThumbnails::forSprite(m_currentId);
         if (m_desc.tag == Properties::Tags::MATERIAL) return AssetThumbnails::forMaterial(m_currentId);
+        if (m_desc.tag == Properties::Tags::TILESET)   return AssetThumbnails::forTileSet(m_currentId);
         if (m_desc.tag == Properties::Tags::OBJECT_REF) {
             // Preview a referenced GameObject via its SpriteRenderer's sprite, when
             // it has one (same source the picker uses for object thumbnails).

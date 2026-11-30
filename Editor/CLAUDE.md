@@ -191,6 +191,15 @@ viewport belong in a separate integration suite.
   `ListPropertyWidget` of active jobs and retained history, newest first. Cancel is offered
   only for opted-in jobs before their first main-thread step. Worker cancellation is
   cooperative; Clear inactive removes history without touching active jobs.
+- The Runtime Bar's left section hosts the Game View aspect ratio and resolution selector
+  using `DropdownPropertyWidget`. `GameViewGui` retains the selected preset and applies it
+  when the render view initializes.
+- The Scene dock keeps its standard title bar. Below it, a compact toolbar scrolls
+  horizontally when its sections do not fit. Drag the section grips to reorder them;
+  the insertion line previews the target and the editor saves the order. The tile
+  editor section appears in tile-edit mode and keeps its slot while hidden. It
+  hosts the paint-size field and a dropdown that shows the current tile (or None)
+  and opens the searchable ObjectRef thumbnail picker.
 - Scene/Game views (`SceneViewGui`/`GameViewGui`) derive from `ViewportWidget`, a thin
   `QOpenGLWidget` base that hosts an engine-owned `RenderView` (`EditorRenderView`/
   `GameRenderView`) and hands it an FBO id each frame — the pipeline, passes, and camera all
@@ -318,8 +327,8 @@ The rules list spans the Inspector width, and its entries
 show a 3x3 neighborhood grid beside a sprite preview that accepts sprite drops and can be cleared
 from its context menu. The list's own controls add, remove, and reorder rules. Each neighbor cell offers Any, Empty (ID 0), or a specific
 TileSet tile ID. The TileMapEditor Inspector assigns the TileMap and TileSet. Selecting an
-object with TileMapEditor shows a Paint button in the Scene view tool palette. That mode opens
-the draggable, collapsible Tile Palette with sprite previews, a None tile for erasing, and a
+object with TileMapEditor shows a Paint button in the Scene view tool palette. That mode exposes
+the Tile Palette popup with searchable sprite previews, a None tile for erasing, and a
 square paint size in cells using a property widget.
 The companion TileMapRenderer Inspector uses the same inline RGBA color picker as SpriteRenderer
 to tint the whole map, and chooses a material, Native or Fill Cell sizing, and

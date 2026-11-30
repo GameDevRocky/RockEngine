@@ -70,7 +70,7 @@ void AssetPreviewDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
     if (isSprite) DrawSpriteGroup(painter, option.rect, index);
     if (selected || hovered) {
         painter->setPen(Qt::NoPen);
-        painter->setBrush(selected ? QColor(65, 88, 114, 220) : QColor(20, 20, 20));
+        painter->setBrush(selected ? QColor(65, 88, 114, 220) : QColor(95, 95, 98, 80));
         painter->drawRoundedRect(QRectF(option.rect).adjusted(1, 1, -1, -1), 6, 6);
     }
 

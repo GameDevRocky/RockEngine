@@ -1,5 +1,6 @@
-#include <QListWidget>
-#include <QDoubleSpinBox>
+#include <QSpinBox>
+#include <QToolButton>
+#include "utils/AssetPickerWidget.hpp"
 #include <gtest/gtest.h>
 
 #include "EditorSceneFixture.hpp"
@@ -12,7 +13,7 @@
 
 class TilePaletteTest : public EditorSceneTest {};
 
-TEST_F(TilePaletteTest, ShowsEraseTileAndControlsBrushSize) {
+TEST_F(TilePaletteTest, ShowsNoneAndIntegerPaintSize) {
     auto* object = new GameObject();
     scene->AddGameObject(object);
     auto* editor = new TileMapEditor();
@@ -20,25 +21,26 @@ TEST_F(TilePaletteTest, ShowsEraseTileAndControlsBrushSize) {
 
     SceneTilePalette palette(nullptr);
     palette.SetEditor(editor->GetID());
-    auto* tiles = palette.findChild<QListWidget*>("SceneTilePaletteList");
-    auto* brush = palette.findChild<QDoubleSpinBox*>("SceneTileBrushSize");
-    ASSERT_NE(tiles, nullptr);
-    ASSERT_NE(brush, nullptr);
-    ASSERT_EQ(tiles->count(), 1);
-    EXPECT_EQ(tiles->item(0)->text(), "None");
+    auto* button = palette.findChild<QToolButton*>("SceneTilePickerButton");
+    ASSERT_NE(button, nullptr);
+    EXPECT_EQ(button->text(), "None");
+    EXPECT_FALSE(button->icon().isNull());
+    auto* size = palette.findChild<QSpinBox*>("SceneTileBrushSize");
+    ASSERT_NE(size, nullptr);
+    EXPECT_EQ(size->minimum(), 1);
+    EXPECT_EQ(size->maximum(), 16);
+    const int originalSize = size->value();
+    size->setValue(16);
+    EXPECT_EQ(TilePaintState::Get().brushSize, 16);
+    size->setValue(originalSize);
     EXPECT_EQ(TilePaintState::Get().componentId, editor->GetID());
-
-    brush->setValue(3);
-    EXPECT_EQ(TilePaintState::Get().brushSize, 3);
-    tiles->setCurrentRow(0);
     EXPECT_EQ(TilePaintState::Get().selectedTileId, EMPTY_TILE_ID);
 
     palette.SetEditor({});
     EXPECT_TRUE(TilePaintState::Get().componentId.empty());
-    TilePaintState::Get().brushSize = 1;
 }
 
-TEST_F(TilePaletteTest, SelectingTileChangesPaintAndNoneErases) {
+TEST_F(TilePaletteTest, SelectingTileChangesPaintAndPreviewAndNoneErases) {
     auto* object = new GameObject();
     scene->AddGameObject(object);
     auto* editor = new TileMapEditor();
@@ -58,15 +60,25 @@ TEST_F(TilePaletteTest, SelectingTileChangesPaintAndNoneErases) {
 
     SceneTilePalette palette(nullptr);
     palette.SetEditor(editor->GetID());
-    auto* tiles = palette.findChild<QListWidget*>("SceneTilePaletteList");
+    auto* button = palette.findChild<QToolButton*>("SceneTilePickerButton");
+    ASSERT_NE(button, nullptr);
+    EXPECT_EQ(button->text(), "Grass");
+    EXPECT_EQ(TilePaintState::Get().selectedTileId, 7u);
+
+    button->click();
+    auto* picker = button->findChild<AssetPickerWidget*>();
+    ASSERT_NE(picker, nullptr);
+    auto* tiles = picker->findChild<QListWidget*>("AssetPickerList");
     ASSERT_NE(tiles, nullptr);
     ASSERT_EQ(tiles->count(), 2);
-    EXPECT_EQ(tiles->currentItem()->data(Qt::UserRole).toUInt(), 7u);
-
-    tiles->setCurrentRow(0);
+    picker->onSelected(std::to_string(EMPTY_TILE_ID));
     EXPECT_EQ(TilePaintState::Get().selectedTileId, EMPTY_TILE_ID);
-    tiles->setCurrentRow(1);
-    EXPECT_EQ(TilePaintState::Get().selectedTileId, 7);
+    EXPECT_EQ(button->text(), "None");
+    EXPECT_FALSE(button->icon().isNull());
+    picker->onSelected("7");
+    EXPECT_EQ(TilePaintState::Get().selectedTileId, 7u);
+    EXPECT_EQ(button->text(), "Grass");
+    picker->close();
 
     palette.SetEditor({});
     editor->SetTileSet(nullptr);

@@ -2,6 +2,8 @@
 #include <QPixmap>
 #include <string>
 
+struct Tile;
+
 // Generates fixed-size QPixmaps for assets, suitable for grid pickers and
 // delegates. Thumbnails are GL-rendered into an FBO from the engine's
 // uploaded GPU assets. Picker thumbnails letterbox to kSize; forSpritePreview
@@ -25,6 +27,8 @@ namespace AssetThumbnails {
     QPixmap forMaterial(const std::string& id);
     QPixmap forSprite   (const std::string& id);
     QPixmap forTexture  (const std::string& id);
+    QPixmap forTileSet(const std::string& id);
+    std::string tilePreviewSpriteId(const Tile& tile);
 
     // Unpadded sprite image bounded by kSize, centered without its scene pivot
     // offset. Used by the Folder view's inline sprite cells and drag previews.

@@ -298,6 +298,17 @@ public:
     }
 
 protected:
+    // The committed value's icon, independent of search and keyboard highlighting.
+    QIcon selectedIcon() const {
+        const QString id = QString::fromStdString(m_selectedId);
+        for (int i = 0; i < m_list->count(); ++i) {
+            const auto* item = m_list->item(i);
+            if (item->data(Qt::UserRole).toString() == id)
+                return item->icon();
+        }
+        return {};
+    }
+
     bool eventFilter(QObject* watched, QEvent* event) override {
         if (watched == m_list->viewport()) {
             if (event->type() == QEvent::Wheel &&

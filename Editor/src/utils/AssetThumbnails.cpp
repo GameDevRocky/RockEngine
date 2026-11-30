@@ -5,6 +5,7 @@
 #include "engine/rendering/core/Sprite.hpp"
 #include "engine/rendering/core/Texture2D.hpp"
 #include "engine/rendering/core/Shader.hpp"
+#include "engine/tilemap/TileSet.hpp"
 
 #include <glad/glad.h>
 #include <glm/glm.hpp>
@@ -341,6 +342,39 @@ QPixmap forTexture(const std::string& id)
     Texture2D* tex = AssetManager::Get().GetTexture(id);
     QPixmap px = renderTextureQuad(QSize(kSize, kSize), tex, glm::vec2(0.f), glm::vec2(1.f), glm::vec2(0.f));
     return Store(id, px, { tex });
+}
+
+std::string tilePreviewSpriteId(const Tile& tile)
+{
+    const auto usable = [](const std::string& id) {
+        auto* sprite = id.empty() ? nullptr : AssetManager::Get().GetSprite(id);
+        return sprite && sprite->GetTexture();
+    };
+    if (usable(tile.defaultSpriteId)) return tile.defaultSpriteId;
+    for (const auto& rule : tile.autoTileRules) {
+        if (rule.outputType != TileOutputType::Fixed) {
+            const auto it = std::find_if(rule.spriteIds.begin(), rule.spriteIds.end(), usable);
+            if (it != rule.spriteIds.end()) return *it;
+        }
+        if (usable(rule.spriteId)) return rule.spriteId;
+    }
+    return {};
+}
+
+QPixmap forTileSet(const std::string& id)
+{
+    const auto* set = AssetManager::Get().GetTileSet(id);
+    if (!set) return {};
+    std::vector<TileId> ids;
+    for (const auto& entry : set->GetTiles()) ids.push_back(entry.first);
+    std::sort(ids.begin(), ids.end());
+    for (const auto tileId : ids) {
+        const auto spriteId = tilePreviewSpriteId(*set->GetTile(tileId));
+        if (spriteId.empty()) continue;
+        const auto preview = forSpritePreview(spriteId);
+        if (!preview.isNull()) return preview;
+    }
+    return {};
 }
 
 QPixmap forSpritePreview(const std::string& id)
