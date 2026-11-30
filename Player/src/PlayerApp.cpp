@@ -60,7 +60,7 @@ bool PlayerApp::Init()
     Engine::Get()->Init();
 
     // --- 3. Window + GL context ----------------------------------------------------------
-    // GamepadService::EnsureInitialized (called from Engine::PostInit below) also calls
+    // GamepadService::Init() (called from Engine::PostInit below) also calls
     // SDL_Init and CoInitializeEx. SDL_Init is refcounted so the overlap is harmless, and
     // claiming the subsystems here first means a video failure is reported before the audio
     // device is opened.
@@ -161,10 +161,8 @@ bool PlayerApp::Init()
 
 void PlayerApp::BeginPlay()
 {
-    // The synchronous EnterPlayMode, not RequestEnterPlayMode: the deferred variant exists so
-    // the editor's loading overlay gets a chance to paint, and there is no overlay here. This
-    // deep-copies the editor container into a Runtime one exactly as the Play button does, so
-    // the world that ships is produced by the same code path you tested against.
+    // Use the same synchronous world copy as the editor's Play button, without
+    // scheduling an editor job.
     Engine::Get()->EnterPlayMode();
     playing = true;
 }

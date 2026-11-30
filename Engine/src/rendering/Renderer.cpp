@@ -32,10 +32,7 @@ bool Renderer::EnsureInitialized()
 
     const std::string domainDir = EngineUtils::GetAssetPath("Domain");
 
-    // Timed and printed because "is the splash even worth having" is a question
-    // about a number, not an opinion -- and because the texture decode inside
-    // LoadFromDirectory is now parallel, so this is the figure that tells you
-    // whether that paid off.
+    // Log the total asset scan and load time for startup comparisons.
     const auto bootStart = std::chrono::steady_clock::now();
     // Editor only. Meta files are authoring output: in a shipped game they were already
     // generated at build time and copied in, and the install directory is very often

@@ -147,7 +147,7 @@ $userPresetsObj = [ordered]@{
     configurePresets = @(
         [ordered]@{
             name = "local"
-            displayName = "RockEngine (local Qt)"
+            displayName = "RockEngine Debug (local Qt)"
             inherits = $PRESET
             cacheVariables = [ordered]@{
                 CMAKE_PREFIX_PATH = $qtPrefixJson
@@ -158,10 +158,16 @@ $userPresetsObj = [ordered]@{
                 LIBPATH = $env:LIBPATH
                 PATH    = "$vcvarsPathAdditions;`$penv{PATH}"
             }
+        },
+        [ordered]@{
+            name = "local-release"
+            displayName = "RockEngine Release (local Qt)"
+            inherits = @("windows-msvc-editor-release", "local")
         }
     )
     buildPresets = @(
-        [ordered]@{ name = "local"; configurePreset = "local" }
+        [ordered]@{ name = "local"; configurePreset = "local" },
+        [ordered]@{ name = "local-release"; configurePreset = "local-release" }
     )
 }
 $userPresetsObj | ConvertTo-Json -Depth 10 |

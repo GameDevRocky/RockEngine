@@ -184,6 +184,13 @@ viewport belong in a separate integration suite.
   enter/exit, selection changes, `ASSET_ADDED_EVENT`) — subscribe to engine events rather than
   polling. See Engine's CLAUDE.md for the event semantics (notably: a callback returning
   `false` auto-unsubscribes).
+- `RuntimeBar` queues Play and Stop for both toolbar clicks and MCP requests, rejecting
+  duplicates while a transition is pending. Both run the synchronous Engine world switch
+  on the main thread and are reported in the runtime bar's Background Tasks control.
+- The control shows the latest submitted job and opens an anchored, read-only
+  `ListPropertyWidget` of active jobs and retained history, newest first. Cancel is offered
+  only for opted-in jobs before their first main-thread step. Worker cancellation is
+  cooperative; Clear inactive removes history without touching active jobs.
 - Scene/Game views (`SceneViewGui`/`GameViewGui`) derive from `ViewportWidget`, a thin
   `QOpenGLWidget` base that hosts an engine-owned `RenderView` (`EditorRenderView`/
   `GameRenderView`) and hands it an FBO id each frame — the pipeline, passes, and camera all
@@ -199,8 +206,8 @@ viewport belong in a separate integration suite.
   multi-selection retain their existing semantics.
 - Scene-view wheel events update ImGui IO but are never consumed by its event filter; they must
   continue to `SceneViewGui::wheelEvent()` so screen-space gizmo hover cannot interrupt camera zoom.
-- **Never `exec()` a dialog.** There are no `QDialog` subclasses here by design — the reason is
-  documented on `LoadingOverlay.hpp`: `exec()` spins a nested `QEventLoop`, inside which
+- **Never `exec()` a dialog.** There are no `QDialog` subclasses here by design:
+  `exec()` spins a nested `QEventLoop`, inside which
   `frameSwapped` still fires → `Editor::FrameTick` → `Engine::Update` → `JobSystem::Pump`,
   re-entering the pump from inside a job step. `QApplication::processEvents()` and
   `QProgressDialog` are out for the same reason. Windows are plain top-level `QWidget`s shown

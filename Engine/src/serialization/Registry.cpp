@@ -17,41 +17,20 @@ Registry* Registry::GetRuntimeRegistry() {
 
 void Registry::Register(RuntimeObject* obj) {
     if (!obj) return;
-    std::string id = obj->GetID();
-    auto result = runtimeObjects.insert({id, obj});
+    const std::string id = obj->GetID();
+    if (Find(id)) return;
+    runtimeObjects.emplace(id, obj);
     BumpGeneration();
-    obj->Subscribe([id, registryId = GetID()](std::any data){
-        Registry* registry = nullptr;
-        for (Container* world : {Engine::Get()->GetEditorContainer(), Engine::Get()->GetRuntimeContainer()}) {
-            Registry* candidate = world ? world->FindSystem<Registry>() : nullptr;
-            if (candidate && candidate->GetID() == registryId) {
-                registry = candidate;
-                break;
-            }
-        }
+    obj->Subscribe([id](std::any data){
+        auto* registry = GetRuntimeRegistry();
         if (!registry) return true;
         auto it = registry->runtimeObjects.find(id);
         if (it == registry->runtimeObjects.end()) return true;
         registry->pendingDeletes.push_back(it->second);
         registry->runtimeObjects.erase(it);
-        // Bump BEFORE the object is deleted (delete happens on the next flush),
-        // so any cache holding this now-dangling pointer re-resolves first.
         BumpGeneration();
         return true;
     }, RuntimeObject::SHUTDOWN_EVENT);
-
-    if (!result.second) {
-        printf("Warning: Object with ID %s already registered. Skipping.\n", obj->GetID().c_str());
-    }
-}
-void Registry::Unregister(RuntimeObject* obj) {
-    if (!obj) return;
-    auto it = std::find_if(runtimeObjects.begin(), runtimeObjects.end(),
-        [&](auto& pair) { return pair.second == obj; });
-    if (it != runtimeObjects.end()) {
-        runtimeObjects.erase(it);
-        BumpGeneration();
-    }
 }
 
 void Registry::Update() {

@@ -48,6 +48,22 @@ TEST_F(ComponentTest, AttachedComponentResolvesItsOwnerAndTransform) {
     EXPECT_EQ(registry->Find<ProbeComponent>(component->GetID()), component);
 }
 
+TEST_F(ComponentTest, RejectedDuplicateShutdownLeavesOriginalRegistered) {
+    const std::string id = component->GetID();
+    YAML::Node saved;
+    saved["id"] = id;
+    ProbeComponent duplicate;
+    duplicate.Deserialize(saved);
+    ASSERT_EQ(duplicate.GetID(), id);
+
+    registry->Register(&duplicate);
+    ASSERT_EQ(registry->Find(id), component);
+
+    duplicate.RuntimeObject::Shutdown();
+
+    EXPECT_EQ(registry->Find(id), component);
+}
+
 TEST_F(ComponentTest, EnabledStateNotifiesOnlyWhenItChanges) {
     std::vector<bool> notifications;
     component->Subscribe([&notifications](std::any payload) {

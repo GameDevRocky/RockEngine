@@ -3,12 +3,13 @@
 #include <string>
 #include <iostream>
 #include <QLabel>
-#include <QVBoxLayout>
 #include "utils/EditorUtils.hpp"
 
 #include "engine/debug/Message.hpp"  // Assuming this defines your Message struct
 
 class ConsoleGui;
+class QMouseEvent;
+
 class MessageGui : public QWidget{
 
 public:
@@ -16,15 +17,13 @@ public:
     ConsoleGui* c_parent;
 
 protected:
-
+    void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
     void Update();
     Message* msg;
     QLabel* count;
-    EditorUtils::ClickableLabel* file_path;
     QLabel* text;
-    QLabel* type;
     std::string fullPath;
 
 };

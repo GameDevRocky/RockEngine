@@ -15,6 +15,11 @@ public:
         return instance;
     }
     void Init();
+
+    // Editor main thread only; shared by the toolbar and MCP.
+    static bool RequestEnterPlayMode();
+    static bool RequestExitPlayMode();
+    static bool IsTransitioningPlayMode();
     explicit RuntimeBar(QWidget* parent = nullptr);
 private:
     ~RuntimeBar() override = default;

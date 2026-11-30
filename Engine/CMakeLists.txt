@@ -33,6 +33,9 @@ target_link_libraries(RockEngineCore
 )
 
 target_compile_definitions(RockEngineCore PRIVATE ROCK_ENGINE_EXPORT)
+if(ROCKENGINE_PROFILING)
+    target_compile_definitions(RockEngineCore PUBLIC ROCKENGINE_PROFILING=1)
+endif()
 
 # Where the Python found at configure time actually lives (see External/CMakeLists.txt).
 # Engine::Init uses these when no bundled runtime sits beside the executable, so a dev

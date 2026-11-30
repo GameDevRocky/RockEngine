@@ -1383,12 +1383,8 @@ public:
         m_btn->setObjectName("ObjectRefBrowseButton");
         m_btn->setIcon(QIcon(QString::fromStdString(
             EngineUtils::GetAssetPath("Domain/lib/assets/icons/search_icon.png"))));
-        // Set explicitly: the style's default icon size is unrelated to this button's
-        // fixed 26px width, and the source PNG is far larger than it renders at.
-        m_btn->setIconSize(QSize(14, 14));
         // The button carries no text now, so name what it does for hover/accessibility.
         m_btn->setToolTip("Browse");
-        m_btn->setFixedWidth(26);
         m_btn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         layout->addWidget(m_btn);
         outer->addWidget(m_header);

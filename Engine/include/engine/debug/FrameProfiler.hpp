@@ -1,68 +1,78 @@
 #pragma once
+#include "engine/core/System.hpp"
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <mutex>
+#include <string>
+#include <string_view>
 
-// Lightweight per-frame section profiler. STL-only, single-threaded (everything
-// runs on the GUI thread: Engine::Update and Qt paintGL alike). Sections are
-// accumulated per frame and averages are printed to stdout every report window.
-// Define ROCKENGINE_PROFILING=0 to compile all instrumentation out.
 #ifndef ROCKENGINE_PROFILING
 #define ROCKENGINE_PROFILING 0
 #endif
 
-class FrameProfiler {
+// Process-wide diagnostics, driven by Engine and not owned by either world.
+class FrameProfiler final : public System {
 public:
     static FrameProfiler& Get();
 
-    // Call once per engine frame; prints averages and resets every window.
+    void Init() override;
+    void Update() override { FrameBoundary(); }
+    void Shutdown() override;
+
+    // The engine thread marks frame boundaries. Workers may record samples;
+    // a scope contributes to the window in which it finishes recording.
     void FrameBoundary();
-    void Add(const char* section, std::uint64_t micros);
-    void Count(const char* section, std::uint64_t n = 1);
+    void Add(std::string_view section, std::uint64_t micros);
+    void Count(std::string_view section, std::uint64_t n = 1);
 
     class Scope {
     public:
-        explicit Scope(const char* name)
-            : name(name), start(std::chrono::steady_clock::now()) {}
-        ~Scope() {
-            const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - start).count();
-            FrameProfiler::Get().Add(name, static_cast<std::uint64_t>(us));
-        }
+        ~Scope() noexcept;
         Scope(const Scope&) = delete;
         Scope& operator=(const Scope&) = delete;
+
     private:
-        const char* name;
-        std::chrono::steady_clock::time_point start;
+        friend class FrameProfiler;
+        Scope() = default;
+        Scope(FrameProfiler& profiler, std::string_view section);
+
+        FrameProfiler* profiler = nullptr;
+        std::string section;
+        std::chrono::steady_clock::time_point start{};
     };
 
+    // Store the returned timer in a local variable for the scope you want to measure.
+    // Otherwise, timing stops at the end of the expression.
+    Scope Measure(std::string_view section) {
+        if constexpr (ROCKENGINE_PROFILING) return Scope(*this, section);
+        return Scope();
+    }
+
 private:
-    static constexpr int kMaxSections = 32;
+    FrameProfiler() = default;
+    ~FrameProfiler() override = default;
+    FrameProfiler(const FrameProfiler&) = delete;
+    FrameProfiler& operator=(const FrameProfiler&) = delete;
+
+    using Clock = std::chrono::steady_clock;
+    static constexpr std::size_t kMaxSections = 32;
     static constexpr std::uint64_t kReportFrames = 120;
 
     struct Entry {
-        const char* name = nullptr;
+        std::string name;
         std::uint64_t micros = 0;
         std::uint64_t count = 0;
     };
 
-    Entry* FindOrAdd(const char* name);
+    void Record(std::string_view section, std::uint64_t micros, std::uint64_t count);
 
-    Entry entries[kMaxSections];
-    int entryCount = 0;
+    std::mutex mutex;
+    std::array<Entry, kMaxSections> entries;
+    std::size_t entryCount = 0;
     std::uint64_t frames = 0;
-    std::chrono::steady_clock::time_point windowStart{};
+    Clock::time_point windowStart{};
     bool windowStarted = false;
+    bool collecting = false;
 };
-
-#if ROCKENGINE_PROFILING
-#define ROCK_PROFILE_CONCAT2(a, b) a##b
-#define ROCK_PROFILE_CONCAT(a, b) ROCK_PROFILE_CONCAT2(a, b)
-#define ROCK_PROFILE_SCOPE(name) \
-    FrameProfiler::Scope ROCK_PROFILE_CONCAT(rockProfScope_, __LINE__){name}
-#define ROCK_PROFILE_COUNT(name, n) FrameProfiler::Get().Count(name, n)
-#define ROCK_PROFILE_FRAME() FrameProfiler::Get().FrameBoundary()
-#else
-#define ROCK_PROFILE_SCOPE(name) ((void)0)
-#define ROCK_PROFILE_COUNT(name, n) ((void)0)
-#define ROCK_PROFILE_FRAME() ((void)0)
-#endif

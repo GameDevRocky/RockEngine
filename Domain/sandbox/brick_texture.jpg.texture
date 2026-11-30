@@ -5,7 +5,7 @@ filtering: linear
 wrap: repeat
 normal:
   apply: true
-  strength: 5
+  strength: 5.2
   blur: 0
   invertX: false
   invertY: false

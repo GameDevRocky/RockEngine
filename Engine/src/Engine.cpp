@@ -1,6 +1,5 @@
 #include "Engine.hpp"
 #include "engine/core/TimeManager.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include <iostream>
 #include "engine/debug/Console.hpp"
 #include "engine/components/ComponentRegistrars.hpp"
@@ -13,16 +12,17 @@
 #include "engine/core/TagManager.hpp"
 #include "engine/core/FileWatcherSystem.hpp"
 #include "engine/jobs/JobSystem.hpp"
-#include "engine/jobs/MainThread.hpp"
 #include "engine/utils/EngineUtils.hpp"
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/input/GamepadService.hpp"
-#include "engine/input/CursorManager.hpp"
-#include "engine/components/AudioListener.hpp"
 #include "engine/components/Camera.hpp"
 #include "engine/components/Transform.hpp"
+#include <chrono>
+#include "engine/input/CursorManager.hpp"
 #include <filesystem>
 #include <cstdlib>
+#include <thread>
+#include <utility>
 
 namespace py = pybind11;
 
@@ -47,8 +47,7 @@ void Engine::SetAppMode(AppMode mode) {
 }
 
 void Engine::Init() {
-    MainThread::Stamp();
-    JobSystem::Get();
+    JobSystem::Get().Init();
     {
         const std::string bundledHome = EngineUtils::ExecutableDir() + "/python";
         std::error_code ec;
@@ -111,84 +110,33 @@ void Engine::Init() {
 }
 
 void Engine::PostInit(){
-    AudioEngine::Get().EnsureInitialized();
-    GamepadService::Get().EnsureInitialized();
+    AudioEngine::Get().Init();
+    GamepadService::Get().Init();
 }
 
 void Engine::Update(){
-    ROCK_PROFILE_FRAME();
-    ROCK_PROFILE_SCOPE("Engine::Update");
-    JobSystem::Get().Pump();
+    JobSystem::Get().Update();
     GamepadService::Get().Update();
     activeContainer->Update();
     AudioEngine::Get().Update();
-    if (AudioListener* listener = AudioListener::GetMain()) {
-        if (Transform* t = listener->GetTransform())
-            AudioEngine::Get().SetListenerPosition(glm::vec3(t->GetWorldPosition(), 0.0f));
-    } else if (Camera* cam = Camera::GetMain()) {
-        if (Transform* t = cam->GetTransform())
-            AudioEngine::Get().SetListenerPosition(glm::vec3(t->GetWorldPosition(), 0.0f));
-    }
 }
 
-
-void Engine::RequestEnterPlayMode(){
-    if (playModeTransitionInFlight) return;
-    if (!editorContainer || activeContainer != editorContainer) return;
-    playModeTransitionInFlight = true;
-
-    JobDesc desc;
-    desc.title = "Entering play mode";
-    desc.modal = true;
-    desc.graceMs = 0;
-    desc.warmupPumps = 2;
-    desc.mainStep = [](JobProgressSink& sink) -> bool {
-        sink.Report(-1.0f, "Copying world");
-        Engine::Get()->EnterPlayMode();
-        return false;
-    };
-    desc.onFinished = [](bool, const std::string&) {
-        Engine::Get()->playModeTransitionInFlight = false;
-    };
-
-    JobSystem::Get().Submit(std::move(desc));
-}
-
-void Engine::RequestExitPlayMode(){
-    if (playModeTransitionInFlight) return;
-    if (!runtimeContainer || activeContainer != runtimeContainer) return;
-    playModeTransitionInFlight = true;
-
-    JobDesc desc;
-    desc.title = "Exiting play mode";
-    desc.modal = true;
-
-    desc.mainStep = [](JobProgressSink& sink) -> bool {
-        sink.Report(-1.0f, "Tearing down runtime world");
-        Engine::Get()->ExitPlayMode();
-        return false;
-    };
-    desc.onFinished = [](bool, const std::string&) {
-        Engine::Get()->playModeTransitionInFlight = false;
-    };
-
-    JobSystem::Get().Submit(std::move(desc));
-}
 
 void Engine::EnterPlayMode(){
+    if (activeContainer == runtimeContainer) return;
     runtimeContainer = editorContainer->Copy();
-    
+    activeContainer = runtimeContainer;
     runtimeContainer->SetMode(Container::Mode::Runtime);
     runtimeContainer->Init();
     runtimeContainer->PostInit();
     
-    activeContainer = runtimeContainer;
     runtimeContainer->Awake();
     runtimeContainer->Start();
     Notify(ENTER_PLAY_MODE_EVENT);
 }
 
 void Engine::ExitPlayMode(){
+    if (activeContainer == editorContainer) return;
     if (auto* selection = runtimeContainer->FindSystem<SelectionManager>())
         selection->ClearSelection();
 
@@ -221,6 +169,20 @@ void Engine::StepFrame(){
 
 void Engine::Shutdown() {
     JobSystem::Get().Shutdown();
+    if (runtimeContainer) {
+        activeContainer = runtimeContainer;
+        runtimeContainer->Shutdown();
+        delete runtimeContainer;
+        runtimeContainer = nullptr;
+    }
+    activeContainer = editorContainer;
+    if (editorContainer) {
+        editorContainer->Shutdown();
+        delete editorContainer;
+        editorContainer = nullptr;
+    }
+    activeContainer = nullptr;
+
     AudioEngine::Get().Shutdown();
     GamepadService::Get().Shutdown();
 }

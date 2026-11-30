@@ -17,7 +17,7 @@
     },
     {
       "name": "windows-msvc",
-      "displayName": "Windows · MSVC (Ninja)",
+      "displayName": "Windows · MSVC Debug (editor)",
       "description": "Qt comes from CMAKE_PREFIX_PATH (env var or CMakeUserPresets.json). Compiler from Visual Studio.",
       "inherits": "base",
       "generator": "Ninja",
@@ -78,6 +78,15 @@
       }
     },
     {
+      "name": "windows-msvc-editor-release",
+      "displayName": "Windows · MSVC Release (editor)",
+      "inherits": "windows-msvc",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ROCKENGINE_BUILD_EDITOR": "ON"
+      }
+    },
+    {
       "name": "windows-msvc-release",
       "displayName": "Windows · MSVC Release (shippable player)",
       "description": "Statically links the CRT, so a shipped game needs no Visual C++ redistributable and no Visual Studio on the player's machine.",
@@ -130,6 +139,10 @@
     {
       "name": "linux",
       "configurePreset": "linux"
+    },
+    {
+      "name": "windows-msvc-editor-release",
+      "configurePreset": "windows-msvc-editor-release"
     },
     {
       "name": "windows-msvc-release",

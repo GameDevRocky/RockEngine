@@ -16,7 +16,6 @@
 #include "engine/debug/Console.hpp"
 #include "engine/utils/EngineUtils.hpp"
 #include "Engine.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include "engine/tilemap/TileDrawList.hpp"
 #include <algorithm>
 #include <vector>
@@ -152,7 +151,6 @@ void PickingPass::Execute(RenderCamera* /*camera*/, Scene* /*scene*/)
 
 void PickingPass::RenderPickBuffer(RenderCamera* camera)
 {
-    ROCK_PROFILE_SCOPE("PickingPass");
     if (!camera) return;
     pickIdToObjectId.clear();
     SceneManager* sceneManager = Engine::Get()->GetActiveContainer()->FindSystem<SceneManager>();

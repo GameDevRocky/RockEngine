@@ -4,7 +4,6 @@
 #include "engine/components/Transform.hpp"
 #include "engine/core/GameObject.hpp"
 #include "engine/core/Scene.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include "engine/utils/EngineUtils.hpp"
 #include <algorithm>
 #include <cmath>
@@ -71,7 +70,6 @@ bool LightingPass::Affects(Light* light, const glm::vec2& worldPos, const ViewBo
 
 void LightingPass::Execute(RenderCamera* camera, Scene* scene)
 {
-    ROCK_PROFILE_SCOPE("LightingPass");
     if (!scene) return;
 
     // Editor unshaded mode. This UPLOADS rather than returning early, and the

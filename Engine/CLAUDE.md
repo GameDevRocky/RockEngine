@@ -25,6 +25,21 @@ The whole engine is built from `RuntimeObject`s living inside a `Container`.
     throw it away.** Key invariant: runtime mutations never touch editor state.
   - `activeContainer` points at whichever is current.
 
+`EnterPlayMode()` and `ExitPlayMode()` switch worlds synchronously on the main thread and
+ignore requests from the wrong active world. The editor owns deferred requests and loading
+feedback; the player calls `EnterPlayMode()` directly.
+
+**Object identity across play mode.** The editor object and its play-mode copy share a
+stable ID but have different addresses. Callbacks that are meant to act on whichever
+world is active should capture the ID and resolve it through `Registry::GetRuntimeRegistry()`
+when invoked. That lookup follows `Engine::GetActiveContainer()`. Capturing an editor-world
+pointer instead can make a play-mode callback act on the editor object.
+
+`Registry::Register()` uses this pattern for `SHUTDOWN_EVENT`. On `ExitPlayMode()`, the
+runtime container shuts down before `activeContainer` switches back to the editor, so the
+callback still resolves the play-mode instance during teardown. Preserve that behavior
+when redesigning callbacks, destruction, or play-mode transitions.
+
 `Engine::Update()` (called every frame by the editor's vsync-driven frame loop, or by
 `PlayerApp`'s loop in a shipped game) ticks `activeContainer`.
 
@@ -88,6 +103,27 @@ install (Program Files, a Steam library) is usually read-only:
 
 Exposed to scripts as `Application.is_editor` / `Application.is_player`
 (`Domain/lib/api/systems/application_system.py`), mirroring Unity's `Application.isEditor`.
+
+## Background jobs
+
+`JobSystem` starts six reusable OS worker threads and dispatches background work
+from one queue. It adds workers when queued work exceeds idle capacity, up to
+`MaxWorkerCount()` (the reported logical CPU count, with a floor of six). Idle
+workers wait without polling and are joined at shutdown. The limit excludes the
+main thread and does not pin workers to CPU cores.
+
+Worker functions may overlap and complete out of submission order. They must
+not rely on the old single-worker serialization or access main-thread-only
+engine state. Main steps and completion callbacks still run through `Pump()` on
+the main thread; jobs without a worker do not consume a pool slot.
+
+`JobSystem` owns each live record through a raw pointer in `activeJobs`; the
+scheduling queues only borrow records. On completion, `Finish()` stores a
+`JobStatus` value in the bounded inactive history, removes the live record, and
+deletes it after the completion callbacks return. Shutdown joins the workers
+before deleting remaining records and defers deletion until `Pump()` unwinds
+if called from a main step or completion callback. GUI snapshots copy
+`JobStatus` values and never extend the lifetime of a record.
 
 ## Observable (event system)
 
@@ -338,14 +374,20 @@ world in one engine frame. Play-mode transitions defer arena clearing until a GL
 current. Emitter slots remain fixed-capacity rings: zeroed particles are dead, emission overwrites
 from the per-emitter head, and no readback or atomics are required.
 
+## Frame profiling
+
+The `FrameProfiler` implementation is retained, but the engine does not call
+it. Setting `-DROCKENGINE_PROFILING=ON` enables the implementation without
+starting collection or producing reports on its own.
+
 ## Audio
 
 `src/audio/`: `AudioEngine` (singleton, owns miniaudio's `ma_engine` — the audio device + mixing
 graph) and `AudioClip` (a `Resource`, `.audio` meta next to a wav/mp3/ogg/flac source, same
-convention as `.texture`/`.font`; see `AssetMetaService`). Like `Renderer`/`AssetManager`, audio
-hardware has no per-world identity, so `AudioEngine` lives **outside any `Container`** rather
-than as a per-Container `System` — one physical device shared by editor and runtime containers,
-whichever is active. `AudioSource` (`src/components/AudioSource.cpp`) and `AudioListener` are
+convention as `.texture`/`.font`; see `AssetMetaService`). `AudioEngine` implements the `System`
+lifecycle but lives **outside any `Container`**: editor and runtime share one physical device.
+`Engine::PostInit()` calls `AudioEngine::Init()` once at startup; `Engine` also drives its updates
+and shutdown directly. `AudioSource` (`src/components/AudioSource.cpp`) and `AudioListener` are
 Components: an `AudioSource` owns a live `ma_sound*` created lazily against `AudioEngine`'s
 engine, runtime-only like `RigidBody`'s `b2BodyId` (never serialized/copied — `Copy()` carries
 only the authored fields and leaves it null). `spatialBlend` (0 = always centered/full volume, 1
@@ -353,7 +395,7 @@ only the authored fields and leaves it null). `spatialBlend` (0 = always centere
 between the listener's own position and the source's true world position, rather than a
 separate fake volume/pan blend — real panning and distance attenuation fall out of miniaudio's
 own spatializer at any blend in between. The active listener is resolved once per frame in
-`Engine::Update` (pull, not push, same rule the render cameras follow) via
+`AudioEngine::Update`, after the active world updates, via
 `AudioListener::GetMain()`, falling back to `Camera::GetMain()` so positional audio works with
 zero setup. `GizmosManager` displays the `audio_source_icon` at active source objects; selected,
 enabled sources also get scale-independent min/max distance rings with draggable handles that
@@ -362,7 +404,7 @@ vendored as `External/miniaudio/miniaudio.h` (single-header, like
 stb/glad); `AudioEngine.cpp` is the one translation unit with `MINIAUDIO_IMPLEMENTATION` defined.
 
 **Two Windows gotchas, both already handled — don't undo them:**
-- `AudioEngine::EnsureInitialized()` calls `CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)`
+- `AudioEngine::Init()` calls `CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)`
   before touching miniaudio. miniaudio's Win32 context init calls `CoInitializeEx` on the
   *calling* thread with `COINIT_MULTITHREADED` and holds that apartment for the context's life.
   Windows OLE drag-and-drop (`RegisterDragDrop` for drop targets, `DoDragDrop` under every
@@ -454,7 +496,7 @@ Details worth knowing before changing any of it:
 - **Rumble outlives its owner.** The motors latch in the controller's own hardware, so anything
   that ends a session has to zero them: `ExitPlayMode`, `Engine::Shutdown`, focus loss, and
   `GamepadService::Shutdown` all do. A script cannot leave a pad buzzing on the desk.
-- **COM apartment.** `GamepadService::EnsureInitialized` claims `COINIT_APARTMENTTHREADED`
+- **COM apartment.** `GamepadService::Init()` claims `COINIT_APARTMENTTHREADED`
   before `SDL_Init`, exactly as `AudioEngine` does and for the same drag-and-drop reason (see
   the Audio section above). Both claim STA defensively, so the ordering between audio, gamepads
   and Qt startup does not matter. Don't "fix" it by reordering init.

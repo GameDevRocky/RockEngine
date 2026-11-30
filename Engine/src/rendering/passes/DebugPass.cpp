@@ -1,5 +1,4 @@
 #include "engine/rendering/passes/DebugPass.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include "engine/rendering/core/AssetManager.hpp"
 #include "engine/utils/EngineUtils.hpp"
 #include <vector>
@@ -93,7 +92,6 @@ void DebugPass::DrawInstanced(unsigned int vao, int vertexCount, GLenum mode,
 
 void DebugPass::Execute(RenderCamera* camera, Scene* /*scene*/)
 {
-    ROCK_PROFILE_SCOPE("DebugPass");
     if (!debugShader) return;
 
     debugShader->Bind();

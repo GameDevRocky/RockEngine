@@ -167,17 +167,14 @@ bool GameBuilder::Prepare(const BuildConfig& cfg, const std::string& parentDir,
 
 void GameBuilder::Submit(Inputs inputs, std::function<void(const Result&)> onDone)
 {
-    // Heap-allocated so the worker and onFinished halves share one result. Freed in
-    // onFinished, which is guaranteed to run exactly once for every submitted job.
-    auto* result = new Result();
+    // Shared by the worker and completion callback, and released even if the job
+    // is discarded at shutdown. Packaging writes into the destination in place,
+    // so it cannot safely be cancelled partway through.
+    auto result = std::make_shared<Result>();
     result->outputDir = inputs.outputDir;
 
     JobDesc desc;
     desc.title = "Building " + inputs.cfg.gameName;
-    // Not modal: LoadingOverlay is a child widget of MainWindow and would not cover the
-    // separate top-level Build window anyway. The Build window drives its own progress bar
-    // from JobSystem::SnapshotActive(), and the editor stays usable meanwhile.
-    desc.modal = false;
 
     // Everything below runs on the worker thread. It touches ONLY std::filesystem and the
     // by-value captured Inputs -- no Console, no Notify, no Engine::Get(), no Qt. See the
@@ -304,7 +301,6 @@ void GameBuilder::Submit(Inputs inputs, std::function<void(const Result&)> onDon
             result->error = error.empty() ? "Build failed." : error;
         result->ok = ok && result->ok;
         if (onDone) onDone(*result);
-        delete result;
     };
 
     JobSystem::Get().Submit(std::move(desc));

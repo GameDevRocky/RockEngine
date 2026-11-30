@@ -1,0 +1,44 @@
+id: memory-editor-scene
+name: Memory Test Editor Scene
+gameobjects:
+  - id: memory-editor-root
+    name: Dynamic parent
+    active: true
+    component_ids: [memory-editor-root-transform, memory-editor-root-collider, memory-editor-root-body]
+  - id: memory-editor-other
+    name: Child marker
+    active: true
+    component_ids: [memory-editor-other-transform]
+components:
+  - id: memory-editor-root-transform
+    type: Transform
+    gameobject: memory-editor-root
+    enabled: true
+    parent_id: null
+    localPosition: [0, 0]
+    localRotation: 0
+    localScale: [1, 1]
+  - id: memory-editor-other-transform
+    type: Transform
+    gameobject: memory-editor-other
+    enabled: true
+    parent_id: memory-editor-root-transform
+    localPosition: [12, 4]
+    localRotation: 15
+    localScale: [1, 1]
+  - id: memory-editor-root-body
+    type: RigidBody
+    gameobject: memory-editor-root
+    bodyType: Dynamic
+    useGravity: true
+    lockRotation: false
+  - id: memory-editor-root-collider
+    type: BoxCollider
+    gameobject: memory-editor-root
+    size: [32, 24]
+    center: [0, 0]
+    density: 1
+    friction: 0.3
+    bounciness: 0
+    rollingResistance: 0
+    isSensor: false

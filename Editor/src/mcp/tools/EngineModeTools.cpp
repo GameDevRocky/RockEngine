@@ -4,6 +4,7 @@
 #include "mcp/ToolSupport.hpp"
 
 #include "Engine.hpp"
+#include "dock-widgets/RuntimeBar.hpp"
 #include "engine/core/Container.hpp"
 
 #include <QJsonObject>
@@ -20,7 +21,7 @@ void RegisterEngineModeTools(McpDispatcher& dispatcher) {
         result["appMode"] = engine->IsPlayer() ? "Player" : "Editor";
         result["worldMode"] = support::WorldMode();
         result["isPaused"] = engine->IsPaused();
-        result["isTransitioning"] = engine->IsTransitioningPlayMode();
+        result["isTransitioning"] = RuntimeBar::IsTransitioningPlayMode();
         return McpResult::Ok(result);
     });
 
@@ -29,13 +30,12 @@ void RegisterEngineModeTools(McpDispatcher& dispatcher) {
     // on the running world must poll engine.get_mode until isTransitioning is false
     // rather than assuming the swap happened by the time this returns.
     dispatcher.RegisterTool("engine.enter_play_mode", [](const QJsonObject&) {
-        Engine* engine = Engine::Get();
-        if (engine->IsTransitioningPlayMode())
+        if (RuntimeBar::IsTransitioningPlayMode())
             return McpResult::Error(WrongMode, "a play-mode transition is already in flight");
         if (support::IsRuntimeWorld())
             return McpResult::Error(WrongMode, "already in play mode");
-
-        engine->RequestEnterPlayMode();
+        if (!RuntimeBar::RequestEnterPlayMode())
+            return McpResult::Error(WrongMode, "cannot queue entry into play mode");
         QJsonObject result;
         result["status"] = "transition_requested";
         result["poll"] = "engine.get_mode";
@@ -43,13 +43,12 @@ void RegisterEngineModeTools(McpDispatcher& dispatcher) {
     });
 
     dispatcher.RegisterTool("engine.exit_play_mode", [](const QJsonObject&) {
-        Engine* engine = Engine::Get();
-        if (engine->IsTransitioningPlayMode())
+        if (RuntimeBar::IsTransitioningPlayMode())
             return McpResult::Error(WrongMode, "a play-mode transition is already in flight");
         if (!support::IsRuntimeWorld())
             return McpResult::Error(WrongMode, "not in play mode");
-
-        engine->RequestExitPlayMode();
+        if (!RuntimeBar::RequestExitPlayMode())
+            return McpResult::Error(WrongMode, "cannot queue exit from play mode");
         QJsonObject result;
         result["status"] = "transition_requested";
         result["poll"] = "engine.get_mode";

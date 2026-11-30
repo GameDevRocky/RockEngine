@@ -20,6 +20,13 @@ detail. This root file is cross-cutting only.
 > All top-level dirs are capitalized (`Engine/`, `Editor/`, `Domain/`, `External/`) and tracked
 > that way in git. glad and stb are **vendored** (plain files under `External/`), not submodules.
 
+## Naming conventions for new code
+
+- Use `camelCase` for variables, including parameters, members, globals, statics, and constants (e.g., `workerCount`, `maxWorkerCount`).
+- Use `PascalCase` for classes, functions, and methods (e.g., `JobSystem`, `SubmitJob`).
+- Do not add scope or storage prefixes such as `m`, `g`, `s`, or `k`, with or without an underscore. Do not add leading or trailing underscores as naming markers.
+- Apply this rule to new identifiers only. Preserve existing names and names required by an API.
+
 ## Build & run
 
 Cross-platform (Windows / macOS / Linux). The one-command bootstrap is the normal path:
@@ -37,6 +44,12 @@ writes a gitignored `CMakeUserPresets.json` pointing `CMAKE_PREFIX_PATH` at it, 
 generated `local` preset (in `CMakeUserPresets.json`) inherits the right one and pins the Qt
 path. Configure/build directly with `cmake --preset local && cmake --build --preset local`, or
 use `./build.sh`. Visual Studio (Open Folder) and VS Code (CMake Tools) read these presets.
+
+On Windows, `setup.ps1` generates **RockEngine Debug (local Qt)** (`local`, `build/local`)
+and **RockEngine Release (local Qt)** (`local-release`, `build/local-release`) for the editor.
+Select the configure preset and then `RockEngineLauncher` in Visual Studio. **F5** attaches
+the debugger; **Ctrl+F5** does not. Only the Release build compiles out debug assertions.
+The `windows-msvc-release` preset is still reserved for the shippable player.
 
 Requirements: CMake ≥ 3.23, C++20, Qt6 (Core Gui Widgets OpenGLWidgets), Python ≥ 3.10 with dev
 headers (embedded interpreter — see `requirements.txt`). `PROJECT_ROOT` is compiled in;
@@ -109,10 +122,9 @@ The static CRT is why the release lane cannot build the editor: Qt's binaries us
 CRT, and the two in one process is heap corruption. The root `CMakeLists.txt` makes that a
 configure-time error rather than a runtime mystery.
 
-The copy runs as a `JobSystem` job (worker half — `std::filesystem` only, and all the
-worker-thread prohibitions in `Job.hpp` apply), with progress on the Build window's own progress
-bar rather than `LoadingOverlay`, which is a child of `MainWindow` and would not cover a separate
-top-level window.
+The copy runs as a `JobSystem` job. The worker half only uses `std::filesystem`.
+Progress appears in the Background Tasks dock and on the Build window's own progress bar.
+Packaging does not offer cancellation because it writes directly to the output directory.
 
 `Engine::AppMode` distinguishes the two processes at runtime and gates the authoring-only
 behaviour that would otherwise write into a read-only install. See `Engine/CLAUDE.md`.

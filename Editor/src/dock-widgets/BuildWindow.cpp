@@ -54,8 +54,7 @@ BuildWindow::BuildWindow(QWidget* parent) : QWidget(parent) {
     m_pollTimer = new QTimer(this);
     m_pollTimer->setInterval(100);
     connect(m_pollTimer, &QTimer::timeout, this, [this]() {
-        // A pull, not a notify: JobSystem has no Observable channel on purpose (its header
-        // explains why), so the UI samples it the same way LoadingOverlay does.
+        // Poll job progress without blocking the Build window.
         const auto jobs = JobSystem::Get().SnapshotActive();
         for (const auto& j : jobs) {
             if (j.title.rfind("Building ", 0) != 0) continue;

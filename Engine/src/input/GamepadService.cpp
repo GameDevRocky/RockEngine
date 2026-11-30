@@ -4,31 +4,16 @@
 #include <SDL3/SDL.h>
 
 #ifdef _WIN32
-    // Pulled in only for CoInitializeEx -- SDL's headers do not expose it.
-    //
-    // NOMINMAX first: windows.h defines min/max as function-like macros, and the preprocessor
-    // happily expands them inside std::min/std::clamp below (the :: does not protect them).
-    // WIN32_LEAN_AND_MEAN trims the rest of the surface we have no use for.
     #define NOMINMAX
     #define WIN32_LEAN_AND_MEAN
     #include <windows.h>
-    // WIN32_LEAN_AND_MEAN is exactly what drops the COM headers from windows.h, so the one
-    // thing we came for has to be asked for by name.
     #include <objbase.h>
-    // windows.h's CreateEvent macro rewrites every Observable::CreateEvent() parsed after it
-    // into CreateEventA -- the link error documented on AudioEngine.cpp, pointing at unrelated
-    // static Event initializers. The engine headers above are already parsed so this TU is
-    // safe, but undo it anyway so adding an include later does not resurrect the bug.
     #undef CreateEvent
 #endif
 
 #include <algorithm>
 #include <cmath>
 
-// The engine enums are declared to mirror SDL's ordering so translation is a cast rather than
-// a switch. That is only safe if the two actually agree, so pin it here: an SDL upgrade that
-// reorders SDL_GamepadButton breaks the build on this line instead of silently swapping
-// Circle for Cross at runtime.
 static_assert(static_cast<int>(GamepadButton::South)        == SDL_GAMEPAD_BUTTON_SOUTH);
 static_assert(static_cast<int>(GamepadButton::East)         == SDL_GAMEPAD_BUTTON_EAST);
 static_assert(static_cast<int>(GamepadButton::West)         == SDL_GAMEPAD_BUTTON_WEST);
@@ -58,9 +43,6 @@ static_assert(static_cast<int>(GamepadType::PS4) == SDL_GAMEPAD_TYPE_PS4);
 static_assert(static_cast<int>(GamepadType::PS5) == SDL_GAMEPAD_TYPE_PS5);
 
 namespace {
-    // SDL reports sticks as Sint16. The negative end reaches -32768 but the positive end stops
-    // at 32767, so dividing by 32767 and clamping is what actually yields a symmetric [-1, 1]
-    // instead of a range that is one step longer downward than upward.
     float NormalizeAxis(Sint16 raw) {
         return std::clamp(static_cast<float>(raw) / 32767.0f, -1.0f, 1.0f);
     }
@@ -83,26 +65,11 @@ GamepadService::~GamepadService() {
     Shutdown();
 }
 
-void GamepadService::EnsureInitialized() {
-    if (m_initialized)
-        return;
-
+void GamepadService::Init() {
 #ifdef _WIN32
-    // Same defence AudioEngine::EnsureInitialized documents, for the same reason. SDL's Windows
-    // joystick backends (WGI/DirectInput/RawInput) initialize COM on the calling thread, and if
-    // anything claims COINIT_MULTITHREADED before Qt gets its apartment, Qt's OleInitialize()
-    // fails with RPC_E_CHANGED_MODE and every editor drag-and-drop dies silently. Claiming STA
-    // ourselves first means we agree with Qt rather than race it, which makes the call ordering
-    // between audio, gamepads and Qt startup irrelevant. Do not "fix" this by reordering init.
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 #endif
 
-    // Gamepad only. This pulls in JOYSTICK + EVENTS implicitly and nothing else -- notably not
-    // VIDEO. Video IS compiled into our SDL build now (RockEnginePlayer needs a window), so
-    // that separation is no longer enforced by the build; keep it here. In the editor Qt owns
-    // every window, and this call is the editor's only contact with SDL. In the player,
-    // PlayerApp has already brought VIDEO up and SDL_Init is refcounted, so this is a cheap
-    // no-op that still leaves the gamepad subsystem correctly owned by this service.
     if (!SDL_Init(SDL_INIT_GAMEPAD)) {
         Console::Alert(std::string("GamepadService: SDL_Init failed: ") + SDL_GetError());
         return;
@@ -110,9 +77,6 @@ void GamepadService::EnsureInitialized() {
 
     m_initialized = true;
 
-    // Adopt anything already plugged in. SDL also queues an ADDED event for these, but the
-    // queue is not drained until the first Update(), and a pad connected before startup should
-    // be usable on frame one rather than frame two.
     int count = 0;
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
         for (int i = 0; i < count; ++i)
@@ -127,8 +91,6 @@ void GamepadService::Shutdown() {
 
     for (int i = 0; i < kMaxPads; ++i) {
         if (m_pads[i]) {
-            // Motors latch in hardware -- a pad closed mid-rumble keeps buzzing until it is
-            // physically unplugged, which outlives the process.
             SDL_RumbleGamepad(static_cast<SDL_Gamepad*>(m_pads[i]), 0, 0, 0);
             SDL_CloseGamepad(static_cast<SDL_Gamepad*>(m_pads[i]));
         }
@@ -158,7 +120,7 @@ void GamepadService::OpenPad(std::uint32_t instanceId) {
         if (!m_pads[i]) { slot = i; break; }
     }
     if (slot < 0)
-        return;   // more pads than we track; ignore rather than evict a live one
+        return;
 
     SDL_Gamepad* pad = SDL_OpenGamepad(static_cast<SDL_JoystickID>(instanceId));
     if (!pad) {
@@ -177,15 +139,12 @@ void GamepadService::OpenPad(std::uint32_t instanceId) {
     if (const char* name = SDL_GetGamepadName(pad))
         s.name = name;
 
-    // Capabilities are properties in SDL3 rather than the SDL2-era Has* calls.
     SDL_PropertiesID props = SDL_GetGamepadProperties(pad);
     s.hasRumble = SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
     s.hasLED    = SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false);
 
     s.touchpadCount = SDL_GetNumGamepadTouchpads(pad);
 
-    // Motion sensors are off by default -- a DualSense streams them at 250Hz and SDL will not
-    // pay that cost for a game that never asks. We ask once, here, so the data is simply there.
     s.hasGyro  = SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO);
     s.hasAccel = SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL);
     if (s.hasGyro)
@@ -193,7 +152,6 @@ void GamepadService::OpenPad(std::uint32_t instanceId) {
     if (s.hasAccel)
         SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_ACCEL, true);
 
-    // Light up the player number so a 2-pad session is legible on the hardware itself.
     SDL_SetGamepadPlayerIndex(pad, slot);
 
     Console::Comment("Gamepad connected [" + std::to_string(slot) + "]: " + s.name);
@@ -216,9 +174,6 @@ void GamepadService::Update() {
     if (!m_initialized)
         return;
 
-    // Drain the whole queue, not just the gamepad range. SDL owns no window here, so the only
-    // traffic is joystick/gamepad, but an undrained queue grows without bound and SDL_PollEvent
-    // is what pumps device state in the first place.
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
@@ -249,16 +204,12 @@ void GamepadService::ReadPad(int slot) {
     s.axes[static_cast<int>(GamepadAxis::LeftX)]  = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX));
     s.axes[static_cast<int>(GamepadAxis::RightX)] = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX));
 
-    // Y is negated on the way in. SDL reports screen-space (down is positive); every caller in
-    // a 2D engine with a Y-up world wants "push the stick up, get +1", and doing the flip once
-    // here beats every script remembering to do it.
     s.axes[static_cast<int>(GamepadAxis::LeftY)]  = -NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY));
     s.axes[static_cast<int>(GamepadAxis::RightY)] = -NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
 
     s.axes[static_cast<int>(GamepadAxis::LeftTrigger)]  = NormalizeTrigger(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
     s.axes[static_cast<int>(GamepadAxis::RightTrigger)] = NormalizeTrigger(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
 
-    // Touchpad: DS4 and DualSense both report two fingers on touchpad 0.
     if (s.touchpadCount > 0) {
         const int fingers = std::min(SDL_GetNumGamepadTouchpadFingers(pad, 0), GamepadState::kMaxTouches);
         for (int f = 0; f < GamepadState::kMaxTouches; ++f) {
@@ -270,7 +221,7 @@ void GamepadService::ReadPad(int slot) {
             if (SDL_GetGamepadTouchpadFinger(pad, 0, f, &down, &x, &y, &p)) {
                 t.down     = down;
                 t.x        = x;
-                t.y        = 1.0f - y;   // flipped to agree with the stick convention
+                t.y        = 1.0f - y;
                 t.pressure = p;
             } else {
                 t = GamepadTouch{};
@@ -305,8 +256,6 @@ int GamepadService::GetPadCount() const {
 bool GamepadService::IsConnected(int pad) const {
     if (pad < 0 || pad >= kMaxPads)
         return false;
-    // Connection is reported honestly even when unfocused -- "is a pad plugged in" is not
-    // input, and UI that shows a controller icon should not flicker when you alt-tab.
     return m_pads[pad] != nullptr;
 }
 
@@ -321,8 +270,6 @@ void GamepadService::SetApplicationFocused(bool focused) {
         return;
     m_focused = focused;
 
-    // Rumble is the one piece of state that outlives the gate: the motors are physical and keep
-    // spinning on their own, so a pad buzzing at the moment you alt-tab would buzz forever.
     if (!focused)
         StopAllRumble();
 }
@@ -333,7 +280,7 @@ void GamepadService::SetRumble(int pad, float low, float high, float durationSec
 
     const Uint32 ms = durationSeconds > 0.0f
                         ? static_cast<Uint32>(durationSeconds * 1000.0f)
-                        : 0;   // 0 = until changed
+                        : 0;
     SDL_RumbleGamepad(static_cast<SDL_Gamepad*>(m_pads[pad]), ToMotor(low), ToMotor(high), ms);
 }
 

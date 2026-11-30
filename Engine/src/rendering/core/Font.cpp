@@ -127,10 +127,6 @@ void Font::SubmitBake() {
 
     JobDesc desc;
     desc.title = "Baking font atlas: " + name;
-    // Modal. A bake is a visible stall the user deserves an explanation for --
-    // the same reasoning behind the Console::Alert this replaced. The 150ms
-    // grace delay in the overlay means a fast bake still never flashes a card.
-    desc.modal = true;
 
     desc.worker = [result, path, settings](JobProgressSink& sink) {
         sink.Report(-1.0f, "Rasterizing glyphs");

@@ -10,12 +10,44 @@ QWidget
 {
     background: palette(window);
     font-family: "Segoe UI";
-    font-size: 11px;
+    font-size: 10px;
 }
 
 #RuntimeBar
 {
     background: rgb(18, 18, 18);
+}
+
+#BackgroundTasksPopup {
+    background: rgb(38, 38, 39);
+    border: 1px solid rgb(58, 58, 60);
+    border-radius: 8px;
+}
+
+#BackgroundTasksPopup QScrollArea,
+#BackgroundTasksPopup QScrollArea QWidget,
+#BackgroundTaskRow,
+#BackgroundTaskName {
+    background: transparent;
+}
+
+#BackgroundTaskName {
+    font-weight: bold;
+}
+
+QPushButton#BackgroundTasksButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0px;
+}
+
+QPushButton#BackgroundTasksButton:hover {
+    background: rgb(20, 20, 20);
+}
+
+QPushButton#BackgroundTasksButton:pressed {
+    background: rgb(10, 10, 10);
 }
 
 
@@ -50,12 +82,60 @@ QPushButton:disabled
     color: rgb(90, 90, 90);
 }
 
+/* Inspector list property body. */
+QFrame#listBody
+{
+    border: 1px solid #303030;
+    border-radius: 3px;
+    padding: 4px;
+}
+
+/* Inspector icon buttons. QSS min/max sizes exclude the border. */
+QPushButton#ListAddButton,
+QPushButton#ListAppendButton,
+QPushButton#ListRemoveLastButton,
+QPushButton#ListRemoveButton,
+QPushButton#InvokeButton,
+QPushButton#ObjectRefBrowseButton
+{
+    padding: 0px;
+    icon-size: 10px;
+}
+
+QPushButton#ListAddButton
+{
+    min-width: 17px;
+    max-width: 17px;
+    min-height: 17px;
+    max-height: 17px;
+}
+
+QPushButton#ObjectRefBrowseButton
+{
+    min-width: 19px;
+    max-width: 19px;
+    min-height: 17px;
+    max-height: 17px;
+}
+
 QPushButton#ListAppendButton,
 QPushButton#ListRemoveLastButton
 {
-    padding: 0px;
+    min-width: 16px;
+    max-width: 16px;
+    min-height: 16px;
+    max-height: 16px;
     border: 1px solid rgb(90, 90, 90);
     border-radius: 3px;
+}
+
+QPushButton#ListRemoveButton,
+QPushButton#InvokeButton
+{
+    min-width: 19px;
+    max-width: 19px;
+    min-height: 18px;
+    max-height: 18px;
 }
 
 
@@ -608,11 +688,9 @@ QDoubleSpinBox::down-arrow {
 
 
 /*===========================================================================
- * QProgressBar (the loading overlay's bar)
+ * QProgressBar (Background Tasks and Build window)
  *
- * There was no rule for this at all, so a stock bar rendered in raw Fusion
- * colours against the dark theme. Flat, no text, no border -- it sits inside
- * the overlay card, which already supplies the frame.
+ * Flat, borderless progress track for the dark editor theme.
  *===========================================================================*/
 QProgressBar {
     background-color: rgb(45, 45, 45);
@@ -633,15 +711,11 @@ QProgressBar::chunk {
  * the "×" it replaced read as "close this" rather than "delete this". Muted at
  * rest so a long list isn't a wall of red; full strength on hover, when the
  * pointer has already committed to the row.
- *
- * The generic QPushButton rule above sets 14px side padding, which would push a
- * 14px icon out of a 24px button -- hence the explicit padding reset.
  *===========================================================================*/
 QPushButton#ListRemoveButton {
     background: rgb(104, 44, 44);
     border: 1px solid rgb(132, 56, 56);
     border-radius: 2px;
-    padding: 0px;
 }
 
 QPushButton#ListRemoveButton:hover {
@@ -657,9 +731,7 @@ QPushButton#ListRemoveButton:pressed {
 /*===========================================================================
  * InvokeButton (the play-this-call button on an event's call row)
  *
- * Sits beside the trash button on a list row, so it takes the same 24px square
- * and the same explicit padding reset -- the generic QPushButton rule's 14px
- * side padding would otherwise push a 14px icon straight out of the button.
+ * Matches the size and padding of the trash button beside it.
  *
  * Green rather than neutral because it is the row's one ACTION, and it borrows
  * the QProgressBar/QSlider fill green so "go" means the same colour everywhere
@@ -670,7 +742,6 @@ QPushButton#InvokeButton {
     background: rgb(52, 68, 57);
     border: 1px solid rgb(70, 92, 77);
     border-radius: 2px;
-    padding: 0px;
 }
 
 QPushButton#InvokeButton:hover {
@@ -1233,6 +1304,51 @@ QSpinBox#ColorChannelSpin:focus,
 QLineEdit#ColorHexEdit:focus {
     background: rgb(16, 16, 18);
     border-color: rgb(87, 126, 100);
+}
+
+
+/*===========================================================================
+ * Console message cards
+ *===========================================================================*/
+QWidget#MessageRoot {
+    background: palette(window);
+    border: 1px solid rgb(53, 53, 56);
+    border-left: 1px solid rgb(137, 137, 143);
+    border-radius: 8px;
+}
+
+QWidget#MessageRoot:hover {
+    background: rgb(35, 35, 35);
+}
+
+QWidget#MessageRoot QLabel {
+    background: transparent;
+    border: none;
+}
+
+QWidget#MessageRoot QLabel#ConsoleMessageCount {
+    background: rgb(43, 43, 46);
+    border: 1px solid rgb(61, 61, 65);
+    border-radius: 10px;
+    color: rgb(174, 174, 180);
+    min-width: 20px;
+    max-width: 20px;
+    min-height: 20px;
+    max-height: 20px;
+    padding: 0px;
+}
+
+QWidget#MessageRoot QLabel#ConsoleMessageText {
+    color: rgb(224, 224, 228);
+    font-size: 10px;
+}
+
+QWidget#MessageRoot[messageType="warning"] {
+    border-left-color: rgb(235, 168, 73);
+}
+
+QWidget#MessageRoot[messageType="alert"] {
+    border-left-color: rgb(232, 92, 92);
 }
 
 

@@ -40,12 +40,12 @@ public:
     // Returns true once the scene was actually serialized and written to disk;
     // false for every early-out (wrong mode, unknown scene, no path, I/O failure).
     bool SaveScene(const std::string& scene_id, bool allowRuntimeSave = false);
-    // Asynchronous, like LoadScene: submits a job so the unload is reported by
-    // the loading overlay. The teardown itself is unchanged and still runs in
+    // Asynchronous, like LoadScene: the unload is reported as a background job.
+    // It can be cancelled before teardown starts. Teardown still runs in
     // one shot on the main thread -- there is nothing in it that can be threaded.
     void RemoveScene(const std::string& scene_id);
-    // The synchronous teardown. Public only because the job's main step calls it
-    // on a re-resolved SceneManager; prefer RemoveScene.
+    // Synchronous teardown for callers that must finish unloading before a
+    // follow-up action (such as deleting the scene file). Prefer RemoveScene.
     void UnloadSceneNow(const std::string& scene_id);
 
     std::vector<Scene*> GetScenes() const;

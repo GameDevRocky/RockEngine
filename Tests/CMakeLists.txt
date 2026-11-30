@@ -35,7 +35,7 @@ if(ROCKENGINE_BUILD_EDITOR)
     target_link_libraries(RockEngineEditorTests PRIVATE RockEngineEditor Qt6::Test GTest::gtest)
 
     add_test(NAME RockEngineEditorTests COMMAND RockEngineEditorTests)
-    set_tests_properties(RockEngineEditorTests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(RockEngineEditorTests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
 
     if(WIN32)
         get_target_property(_qt_core_location Qt6::Core LOCATION)
@@ -45,7 +45,7 @@ if(ROCKENGINE_BUILD_EDITOR)
             add_custom_command(TARGET RockEngineEditorTests POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E env PATH="${_qt_bin_dir}"
                         "${WINDEPLOY_PATH}"
-                        "$<$<CONFIG:Debug>:--debug>"
+                        "$<IF:$<CONFIG:Debug>,--debug,--release>"
                         --no-compiler-runtime
                         --no-translations
                         "$<TARGET_FILE:RockEngineEditorTests>"

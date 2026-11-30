@@ -2,7 +2,6 @@
 #include <pybind11/embed.h>
 #include "engine/components/ScriptComponent.hpp"
 #include "engine/core/FileWatcherSystem.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include <iostream>
 #include <filesystem>
 #include <sstream>
@@ -280,7 +279,6 @@ ScriptComponent::ScriptComponent()
 
 void ScriptComponent::CallMethod(const char* funcName)
 {
-    ROCK_PROFILE_SCOPE("Scripts");
     py::gil_scoped_acquire gil;
     auto& inst = m_pyData->scriptInstance;
     if (!inst || inst.is_none()) return;
@@ -550,7 +548,6 @@ namespace {
     // before taking the GIL, so scripts without a given phase cost nothing.
     void CallBound(const py::object& fn, const char* name)
     {
-        ROCK_PROFILE_SCOPE("Scripts");
         py::gil_scoped_acquire gil;
         try {
             fn();

@@ -91,12 +91,8 @@ TEST(ListPropertyWidgetTest, FooterButtonsAppendAndRemoveOnlyTheLastRow) {
     auto* removeLast = container->findChild<QPushButton*>("ListRemoveLastButton");
     ASSERT_NE(append, nullptr);
     ASSERT_NE(removeLast, nullptr);
-    EXPECT_EQ(append->size(), QSize(20, 20));
-    EXPECT_EQ(removeLast->size(), QSize(20, 20));
     EXPECT_FALSE(append->icon().isNull());
     EXPECT_FALSE(removeLast->icon().isNull());
-    EXPECT_EQ(append->iconSize(), QSize(14, 14));
-    EXPECT_EQ(removeLast->iconSize(), QSize(14, 14));
     auto editors = container->findChildren<QLineEdit*>();
     ASSERT_EQ(editors.size(), 2);
     QPointer<QLineEdit> first = editors[0];

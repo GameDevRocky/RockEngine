@@ -517,7 +517,7 @@ void FolderViewGui::DeleteOneAsset(const QString& filePath) {
                 for (Container* c : { Engine::Get()->GetEditorContainer(),
                                       Engine::Get()->GetRuntimeContainer() }) {
                     if (!c) continue;
-                    if (auto* sm = c->FindSystem<SceneManager>()) sm->RemoveScene(sceneId);
+                    if (auto* sm = c->FindSystem<SceneManager>()) sm->UnloadSceneNow(sceneId);
                 }
             }
         } catch (...) {}

@@ -43,7 +43,6 @@ public:
     static void BumpGeneration() { s_generation.fetch_add(1, std::memory_order_relaxed); }
 
     void Register(RuntimeObject* obj);
-    void Unregister(RuntimeObject* obj);
     void Destroy(RuntimeObject* obj);
     void FlushPendingShutdowns();
 

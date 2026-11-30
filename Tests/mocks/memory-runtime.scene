@@ -1,0 +1,44 @@
+id: memory-runtime-scene
+name: Memory Test Runtime Scene
+gameobjects:
+  - id: memory-runtime-root
+    name: Static obstacle
+    active: true
+    component_ids: [memory-runtime-root-transform, memory-runtime-root-collider, memory-runtime-root-body]
+  - id: memory-runtime-other
+    name: Independent marker
+    active: true
+    component_ids: [memory-runtime-other-transform]
+components:
+  - id: memory-runtime-root-transform
+    type: Transform
+    gameobject: memory-runtime-root
+    enabled: true
+    parent_id: null
+    localPosition: [64, -12]
+    localRotation: 0
+    localScale: [1, 1]
+  - id: memory-runtime-other-transform
+    type: Transform
+    gameobject: memory-runtime-other
+    enabled: true
+    parent_id: null
+    localPosition: [84, 8]
+    localRotation: 0
+    localScale: [1, 1]
+  - id: memory-runtime-root-body
+    type: RigidBody
+    gameobject: memory-runtime-root
+    bodyType: Static
+    useGravity: false
+    lockRotation: true
+  - id: memory-runtime-root-collider
+    type: BoxCollider
+    gameobject: memory-runtime-root
+    size: [48, 16]
+    center: [0, 0]
+    density: 1
+    friction: 0.5
+    bounciness: 0
+    rollingResistance: 0
+    isSensor: false

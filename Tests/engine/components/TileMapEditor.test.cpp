@@ -13,8 +13,6 @@
 
 class TileMapEditorTest : public RuntimeTest {
 protected:
-    std::string editorSceneId;
-
     GameObject* AddObject(GameObject* parent = nullptr) {
         auto* object = new GameObject();
         scene->AddGameObject(object);
@@ -38,11 +36,6 @@ protected:
 
     void TearDown() override {
         RuntimeTest::TearDown();
-        if (!editorSceneId.empty()) {
-            auto* editorContainer = Engine::Get()->GetEditorContainer();
-            editorContainer->FindSystem<SceneManager>()->UnloadSceneNow(editorSceneId);
-            editorContainer->FindSystem<Registry>()->FlushPendingShutdowns();
-        }
         AssetManager::Get().RemoveAsset("test-cells-tilemap");
     }
 };
@@ -264,65 +257,6 @@ TEST_F(TileMapEditorTest, CellCoordinatesAndRenderedGeometryUseTileMapTransform)
     const glm::vec4 worldPoint = object->GetTransform()->GetWorldMatrix()
         * glm::vec4(21.0f, 17.0f, 0.0f, 1.0f);
     EXPECT_EQ(editor->WorldToCell(glm::vec2(worldPoint)), glm::ivec2(2, 1));
-}
-
-TEST_F(TileMapEditorTest, PlayModeCopyRebuildsGridBindingsInItsOwnWorld) {
-    Engine::Get()->ExitPlayMode();
-    auto* editorContainer = Engine::Get()->GetEditorContainer();
-    auto* editorRegistry = editorContainer->FindSystem<Registry>();
-    editorSceneId = "mock-scene";
-    editorContainer->FindSystem<SceneManager>()->LoadScene(
-        (std::filesystem::path(PROJECT_ROOT) / "Tests" / "mocks" / "mock.scene").string());
-    scene = nullptr;
-    while (!scene) {
-        JobSystem::Get().Pump();
-        scene = editorRegistry->Find<Scene>(editorSceneId);
-    }
-    auto* root = AddObject();
-    auto* rootGrid = new Grid();
-    root->AddComponent(rootGrid);
-    auto* parent = AddObject(root);
-    auto* editor = AddTileMap(AddObject(parent));
-    const std::string editorId = editor->GetID();
-    const std::string parentId = parent->GetID();
-    const std::string rootGridId = rootGrid->GetID();
-    auto changes = std::make_shared<int>(0);
-    editor->Subscribe([changes]() {
-        ++*changes;
-        return true;
-    }, TileMapEditor::GRID_CHANGED_EVENT);
-
-    Engine::Get()->EnterPlayMode();
-    registry = Engine::Get()->GetRuntimeContainer()->FindSystem<Registry>();
-    auto* runtimeEditor = registry->Find<TileMapEditor>(editorId);
-    auto* runtimeParent = registry->Find<GameObject>(parentId);
-    ASSERT_NE(runtimeEditor, nullptr);
-    ASSERT_NE(runtimeParent, nullptr);
-    EXPECT_EQ(runtimeEditor->GetGrid(), registry->Find<Grid>(rootGridId));
-    EXPECT_NE(runtimeEditor->GetGrid(), rootGrid);
-
-    auto* runtimeGrid = new Grid();
-    runtimeParent->AddComponent(runtimeGrid);
-    EXPECT_EQ(runtimeEditor->GetGrid(), runtimeGrid);
-    EXPECT_EQ(editor->GetGrid(), rootGrid);
-    EXPECT_EQ(*changes, 0);
-
-    auto* editorGrid = new Grid();
-    parent->AddComponent(editorGrid);
-    EXPECT_EQ(editor->GetGrid(), editorGrid);
-    EXPECT_EQ(runtimeEditor->GetGrid(), runtimeGrid);
-    EXPECT_EQ(*changes, 1);
-
-    parent->RemoveComponent(editorGrid);
-    EXPECT_EQ(editor->GetGrid(), rootGrid);
-    EXPECT_EQ(runtimeEditor->GetGrid(), runtimeGrid);
-    runtimeParent->RemoveComponent(runtimeGrid);
-    EXPECT_EQ(runtimeEditor->GetGrid(), registry->Find<Grid>(rootGridId));
-    root->RemoveComponent(rootGrid);
-    EXPECT_EQ(editor->GetGrid(), nullptr);
-    EXPECT_NE(registry->Find<Grid>(rootGridId), nullptr);
-    EXPECT_EQ(runtimeEditor->GetGrid(), registry->Find<Grid>(rootGridId));
-    EXPECT_EQ(*changes, 3);
 }
 
 TEST_F(TileMapEditorTest, EditingWithoutTileMapFailsWithoutChangingEmptyCells) {

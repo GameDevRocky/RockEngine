@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
+#include "engine/core/System.hpp"
 
 struct ma_engine;
 struct ma_sound;
@@ -13,22 +14,21 @@ struct ma_sound;
 // Engine/CLAUDE.md "Rendering" for the same reasoning applied to render resources). AudioSource
 // components in either the editor or runtime container create their own ma_sound against this
 // single engine; only one container ever ticks Update() at a time, so there is no double-play.
-class AudioEngine {
+class AudioEngine : public System {
 public:
     static AudioEngine& Get();
 
-    // Starts the miniaudio device + engine and sets up a 2D listener basis. Idempotent -- safe
-    // to call every startup.
-    void EnsureInitialized();
-    void Shutdown();
+    // Starts the miniaudio device and sets up the 2D listener once at startup.
+    void Init() override;
+    void Shutdown() override;
     bool IsInitialized() const { return m_initialized; }
 
     ma_engine* GetEngine() const { return m_engine; }
 
-    // Reaps finished fire-and-forget sounds started via PlayOneShot. Call once per frame.
-    void Update();
+    // Reaps finished one-shots and updates the listener. Call once per frame after the world update.
+    void Update() override;
 
-    // Pulled once per frame (Engine::Update) from whichever AudioListener is active, falling
+    // Pulled once per frame by AudioEngine::Update from whichever AudioListener is active, falling
     // back to the main Camera -- see AudioListener::GetMain(). world.z is always 0 for a 2D
     // scene; the listener's forward/up basis is fixed at init so panning follows world-space X
     // and attenuation follows straight-line XY distance.
@@ -45,7 +45,7 @@ public:
 
 private:
     AudioEngine() = default;
-    ~AudioEngine();
+    ~AudioEngine() override;
     AudioEngine(const AudioEngine&) = delete;
     AudioEngine& operator=(const AudioEngine&) = delete;
 

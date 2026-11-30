@@ -59,8 +59,6 @@ inline QPushButton* MakeRemoveButton(QWidget* parent) {
     btn->setObjectName("ListRemoveButton");   // styled in default.qss
     btn->setIcon(QIcon(QString::fromStdString(
         EngineUtils::GetAssetPath("Domain/lib/assets/icons/trashcan_icon.png"))));
-    btn->setIconSize(QSize(14, 14));
-    btn->setFixedSize(24, 22);
     btn->setToolTip("Remove");
     btn->setCursor(Qt::PointingHandCursor);
     return btn;

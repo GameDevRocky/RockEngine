@@ -21,12 +21,11 @@ class McpConnection;
 // THREADING -- the reason this design needs no locks or job queue. QLocalServer's
 // signals are delivered by the Qt event loop, which is the same main thread that runs
 // Editor::FrameTick -> Engine::Update. Tool handlers therefore run *between* frames on
-// the main thread and may touch Registry/Observable/Python directly, satisfying
-// ROCK_ASSERT_MAIN_THREAD for free. Two consequences:
+// the main thread and may touch Registry/Observable/Python directly. Two consequences:
 //   - No handler may call QApplication::processEvents() or exec(). That spins a nested
 //     event loop in which frameSwapped still fires -> FrameTick -> Engine::Update ->
 //     JobSystem::Pump, re-entering the pump from inside a socket callback. Same reason
-//     this editor never exec()s a dialog (see LoadingOverlay.hpp).
+//     this editor never exec()s a dialog.
 //   - Long operations must not run inline. Game builds go through GameBuilder's
 //     existing JobSystem split instead, and their tool returns as soon as it submits.
 //     User questions become inline AI transcript cards and use later status-poll

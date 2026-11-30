@@ -1,6 +1,5 @@
 #include "engine/rendering/core/ParticleManager.hpp"
 #include "engine/components/ParticleComponent.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include "engine/utils/EngineUtils.hpp"
 #include "Engine.hpp"
 
@@ -582,10 +581,6 @@ void ParticleManager::QueueEmitter(ParticleComponent* emitter,
 void ParticleManager::EndSimulationFrame()
 {
     if (queuedEmitters.empty() || arenaHighWater == 0) return;
-
-    ROCK_PROFILE_COUNT("Particle emitters", queuedEmitters.size());
-    ROCK_PROFILE_COUNT("Particle arena slots", arenaHighWater);
-    ROCK_PROFILE_COUNT("Particle compute dispatches", 1);
 
     descriptorUpload.assign(descriptorHighWater, ParticleEmitterGpuData{});
     for (const QueuedEmitter& queued : queuedEmitters)

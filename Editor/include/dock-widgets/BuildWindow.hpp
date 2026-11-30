@@ -17,7 +17,7 @@ class QTimer;
 // The "File -> Build Game..." window: authors a BuildConfig and runs GameBuilder on it.
 //
 // A plain top-level QWidget, NOT a QDialog, and it is never exec()'d. That is a hard rule
-// in this editor, documented on LoadingOverlay: exec() spins a nested QEventLoop, inside
+// in this editor: exec() spins a nested QEventLoop, inside
 // which the vsync frame loop keeps firing frameSwapped -> Editor::FrameTick ->
 // Engine::Update -> JobSystem::Pump, re-entering the pump from inside a job step. Since
 // building IS a job, that would be a re-entrancy bug aimed directly at itself.
@@ -70,7 +70,7 @@ private:
     QPushButton*  m_openBtn     = nullptr;
 
     // Polls JobSystem::SnapshotActive() while a build runs. A pull, matching how
-    // LoadingOverlay is driven -- JobSystem deliberately has no Observable channel.
+    // the Background Tasks dock works.
     QTimer* m_pollTimer = nullptr;
 
     std::string m_lastOutputDir;

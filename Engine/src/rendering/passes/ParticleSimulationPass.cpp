@@ -6,7 +6,6 @@
 #include "engine/core/Scene.hpp"
 #include "engine/core/SceneManager.hpp"
 #include "engine/core/TimeManager.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include "Engine.hpp"
 
 #include <glm/glm.hpp>
@@ -14,7 +13,6 @@
 
 void ParticleSimulationPass::Execute(RenderCamera* camera, Scene* scene)
 {
-    ROCK_PROFILE_SCOPE("ParticleSimulationPass");
     if (!scene) return;
 
     // dt / frame index from the active container's TimeManager. In editor mode

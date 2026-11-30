@@ -9,10 +9,26 @@
 #include <filesystem>
 #include <fstream>
 #include "engine/debug/Console.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include "engine/jobs/JobSystem.hpp"
 
 using namespace EngineUtils;
+
+namespace {
+
+// The runtime world can disappear or be replaced while a job is pending.
+// Resolve the original container by ID instead of retaining pointers to it
+// or applying the result to whichever world happens to be active now.
+SceneManager* FindSceneJobTarget(const std::string& containerId) {
+    auto* engine = Engine::Get();
+    for (auto* candidate : {engine->GetEditorContainer(), engine->GetRuntimeContainer()}) {
+        if (candidate && candidate->GetID() == containerId)
+            return candidate->FindSystem<SceneManager>();
+    }
+    return nullptr;
+}
+
+} // namespace
+
 void SceneManager::Init(){
 
     registry = container->FindSystem<Registry>();
@@ -72,9 +88,7 @@ void SceneManager::Update() {
     if (accumulator > maxDebt) accumulator = maxDebt;
 
     while (accumulator >= fixedDeltaTime) {
-        ROCK_PROFILE_COUNT("fixed substeps", 1);
         {
-            ROCK_PROFILE_SCOPE("Scene::FixedUpdate");
             for (auto& scene_id : scene_ids) {
                 Scene* scene = registry->Find<Scene>(scene_id);
                 if (!scene){
@@ -84,24 +98,17 @@ void SceneManager::Update() {
                 scene->FixedUpdate();
             }
         }
-        {
-            ROCK_PROFILE_SCOPE("PhysicsSystem::Step");
-            physicsSystem->Step();
-        }
+        physicsSystem->Step();
         accumulator -= fixedDeltaTime;
     }
 
-    {
-        ROCK_PROFILE_SCOPE("Scene::Update");
-        for (auto& scene_id : scene_ids) {
-            Scene* scene = registry->Find<Scene>(scene_id);
-            if (!scene) continue;
-            scene->Update();
-        }
+    for (auto& scene_id : scene_ids) {
+        Scene* scene = registry->Find<Scene>(scene_id);
+        if (!scene) continue;
+        scene->Update();
     }
 
     {
-        ROCK_PROFILE_SCOPE("Scene::LateUpdate");
         for (auto& scene_id : scene_ids) {
             Scene* scene = registry->Find<Scene>(scene_id);
             if (!scene) continue;
@@ -151,25 +158,26 @@ void SceneManager::LoadScene(const std::string& file_path){
     }
 
     const std::string sceneName = std::filesystem::path(finalPath).stem().string();
+    const std::string containerId = container->GetID();
     auto parsed = std::make_shared<YAML::Node>();
 
     JobDesc desc;
     desc.title = "Loading scene: " + sceneName;
-    desc.modal = true;
+    desc.cancellable = true;
 
     desc.worker = [parsed, finalPath](JobProgressSink& sink) {
+        if (sink.IsCancellationRequested()) return;
         sink.Report(-1.0f, "Reading " + std::filesystem::path(finalPath).filename().string());
         *parsed = YAML::LoadFile(finalPath);
     };
 
-    desc.mainStep = [parsed, finalPath](JobProgressSink& sink) -> bool {
-        Container* active = Engine::Get()->GetActiveContainer();
-        auto* sm = active ? active->FindSystem<SceneManager>() : nullptr;
-        if (!sm) { sink.Fail("no active SceneManager"); return false; }
+    desc.mainStep = [parsed, finalPath, containerId](JobProgressSink& sink) -> bool {
+        auto* sm = FindSceneJobTarget(containerId);
+        if (!sm) { sink.Fail("the original scene world is no longer available"); return false; }
 
         sink.Report(-1.0f, "Building objects");
         sm->InstallScene(*parsed, finalPath);
-        return false;   // single step; chunking across frames is a later change
+        return false;
     };
 
     JobSystem::Get().Submit(std::move(desc));
@@ -211,11 +219,6 @@ void SceneManager::InstallScene(const YAML::Node& root, const std::string& final
 
 
 bool SceneManager::SaveScene(const std::string& scene_id, bool allowRuntimeSave) {
-    // Saving is only meaningful against the edit-time world by default. In play
-    // mode the active container is a throwaway deep copy, so persisting it would
-    // write the simulated (moved/spawned) state back over the authored scene.
-    // allowRuntimeSave is the explicit, scripted opt-out of that guard (see the
-    // header comment) — the editor's own Save Scene menu never sets it.
     if (!allowRuntimeSave && container->GetMode() != Container::Mode::Editor) {
         Console::Warn("Only able to save scene in Editor mode");
         return false;
@@ -246,30 +249,18 @@ void SceneManager::RemoveScene(const std::string& scene_id) {
     if(!scene) return;
 
     const std::string sceneName = scene->GetName().empty() ? scene_id : scene->GetName();
+    const std::string containerId = container->GetID();
 
-    // No worker half: an unload is 100% graph teardown and Qt notification, and
-    // no part of it can leave the main thread. The job exists purely so the
-    // overlay reports it -- and, because a workerless job runs on the NEXT pump,
-    // the window gets one painted frame before the teardown begins.
-    //
-    // Deliberately not sliced across frames: every SHUTDOWN_EVENT in the cascade
-    // drives SelectionManager and an Inspector rebuild that walks stored
-    // Observable handles, and interleaving a repaint into the middle of that is
-    // exactly the use-after-free the ExitPlayMode comment documents.
+    // Graph teardown and its synchronous notifications run as one main-thread
+    // step. Interleaving frames with the shutdown cascade could expose stale
+    // Observable handles to the editor.
     JobDesc desc;
     desc.title = "Unloading scene: " + sceneName;
-    desc.modal = true;
-    // Same reasoning as the play-mode transitions: no worker half means the
-    // teardown blocks for its whole duration, so the card has to be painted
-    // first or it is never seen at all.
-    desc.graceMs = 0;
-    desc.warmupPumps = 2;
+    desc.cancellable = true; // Only before teardown starts.
 
-    desc.mainStep = [scene_id](JobProgressSink& sink) -> bool {
-        // Re-resolved, not captured -- see the note in LoadScene.
-        Container* active = Engine::Get()->GetActiveContainer();
-        auto* sm = active ? active->FindSystem<SceneManager>() : nullptr;
-        if (!sm) { sink.Fail("no active SceneManager"); return false; }
+    desc.mainStep = [scene_id, containerId](JobProgressSink& sink) -> bool {
+        auto* sm = FindSceneJobTarget(containerId);
+        if (!sm) { sink.Fail("the original scene world is no longer available"); return false; }
         sm->UnloadSceneNow(scene_id);
         return false;
     };

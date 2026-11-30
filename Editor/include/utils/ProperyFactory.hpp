@@ -9,6 +9,7 @@
 #include "engine/core/Scene.hpp"
 #include "engine/serialization/Registry.hpp"
 #include <iostream>
+#include <QFrame>
 #include <QVBoxLayout>
 #include <QToolButton>
 #include <QStringList>
@@ -129,11 +130,10 @@ inline QIcon ListFooterIcon(bool add) {
 template<typename T>
 class ListPropertyWidget : public PropertyWidget<std::vector<T>> {
 public:
-    // Custom element editors can reuse this list's add/remove/collapse controls.
-    // Maps and other key-based collections can disable dragging when order has no meaning.
+    // Embedded read-only lists can omit the collapsible header.
     explicit ListPropertyWidget(const Properties::PropDesc& desc,
                                 std::function<PropertyWidget<T>*()> childFactory = {},
-                                bool reorderable = true)
+                                bool reorderable = true, bool showHeader = true)
         : m_elementDesc(desc.elementDesc ? *desc.elementDesc : Properties::PropDesc()),
           m_readOnly(desc.readOnly),
           m_childFactory(std::move(childFactory)),
@@ -146,27 +146,21 @@ public:
         outer->setContentsMargins(0, 0, 0, 0);
         outer->setSpacing(2);
 
-        // Collapse toggle header (arrow + element count).
         m_toggle = new QToolButton();
         m_toggle->setObjectName("CollapseToggleButton");
         m_toggle->setCheckable(true);
         m_toggle->setChecked(true);
-        m_toggle->setArrowType(Qt::NoArrow);
-        m_toggle->setIconSize(QSize(24, 24));
-        m_toggle->setIcon(EditorUtils::CustomIconProvider::disclosureArrowDownIcon());
+        m_toggle->setArrowType(Qt::DownArrow);
         m_toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         m_toggle->setAutoRaise(true);
         m_toggle->setStyleSheet("QToolButton { border: none; }");
         QObject::connect(m_toggle, &QToolButton::toggled, [this](bool checked) {
             if (!m_toggle.isNull())
-                m_toggle->setIcon(checked
-                    ? EditorUtils::CustomIconProvider::disclosureArrowDownIcon()
-                    : EditorUtils::CustomIconProvider::disclosureArrowRightIcon());
+                m_toggle->setArrowType(checked ? Qt::DownArrow : Qt::RightArrow);
             if (!m_body.isNull())
                 m_body->setVisible(checked);
         });
 
-        // Header row: collapse toggle on the left, Add button on the right.
         QWidget* header = new QWidget();
         auto* headerLayout = new QHBoxLayout(header);
         headerLayout->setContentsMargins(0,4,4,4);
@@ -180,21 +174,17 @@ public:
             addButton->setIcon(QIcon(QString::fromStdString(
                 EngineUtils::GetAssetPath("Domain/lib/assets/icons/plus_icon.png"))));
             addButton->setContentsMargins(0,0,0,0);
-            addButton->setFixedSize(24, 24);
             addButton->setToolTip("Add");
             QObject::connect(addButton, &QPushButton::clicked, [this]() { appendElement(); });
             headerLayout->addWidget(addButton);
         }
         outer->addWidget(header);
-
-        // Bordered body that holds the element rows (+ Add button). Collapses with
-        // the toggle. The ID selector keeps the outline off the child widgets.
-        QWidget* body = new QWidget();
+        header->setVisible(showHeader);
+        auto* body = new QFrame();
         m_body = body;
         body->setObjectName("listBody");
-        body->setStyleSheet("QWidget#listBody { border: 1px solid #5a5a5a; border-radius: 3px; }");
         auto* bodyLayout = new QVBoxLayout(body);
-        bodyLayout->setContentsMargins(4, 4, 4, 4);
+        bodyLayout->setContentsMargins(0, 0, 0, 0);
         bodyLayout->setSpacing(2);
         outer->addWidget(body);
 
@@ -214,8 +204,6 @@ public:
             auto* appendButton = new QPushButton(footer);
             appendButton->setObjectName("ListAppendButton");
             appendButton->setIcon(ListFooterIcon(true));
-            appendButton->setIconSize(QSize(14, 14));
-            appendButton->setFixedSize(20, 20);
             appendButton->setToolTip("Append item");
             QObject::connect(appendButton, &QPushButton::clicked,
                              [this]() { appendElement(); });
@@ -224,8 +212,6 @@ public:
             auto* removeLastButton = new QPushButton(footer);
             removeLastButton->setObjectName("ListRemoveLastButton");
             removeLastButton->setIcon(ListFooterIcon(false));
-            removeLastButton->setIconSize(QSize(14, 14));
-            removeLastButton->setFixedSize(20, 20);
             removeLastButton->setToolTip("Remove last item");
             removeLastButton->setEnabled(false);
             m_removeLast = removeLastButton;
@@ -288,7 +274,6 @@ private:
             removed->hide();
             removed->deleteLater();
             delete item;
-            delete m_children[index];
             m_children.erase(m_children.begin() + index);
             --m_nextRow;
         }
@@ -323,13 +308,15 @@ private:
     }
 
     void clearRows() {
-        for (auto* child : m_children) delete child;
         m_children.clear();
         if (m_reorder) m_reorder->Clear();
         if (m_rowsLayout.isNull()) return;
         QLayoutItem* item;
         while ((item = m_rowsLayout->takeAt(0)) != nullptr) {
-            if (QWidget* w = item->widget()) w->deleteLater();
+            if (QWidget* w = item->widget()) {
+                w->hide();
+                w->deleteLater();
+            }
             delete item;
         }
     }
@@ -373,8 +360,8 @@ private:
     }
 
     void appendRow(std::size_t i, bool animate) {
-            PropertyWidget<T>* child = m_childFactory
-                ? m_childFactory() : PropertyFactory::Create<T>(m_elementDesc);
+            std::unique_ptr<PropertyWidget<T>> child(m_childFactory
+                ? m_childFactory() : PropertyFactory::Create<T>(m_elementDesc));
             child->SetValue(m_data[i]);
 
             QWidget* row = new QWidget();
@@ -439,7 +426,7 @@ private:
                 }
                 m_reorder->RegisterRow(row, handle);
             }
-            m_children.push_back(child);
+            m_children.push_back(std::move(child));
     }
 
     Properties::PropDesc m_elementDesc;
@@ -447,7 +434,7 @@ private:
     std::function<PropertyWidget<T>*()> m_childFactory;
     bool m_reorderable = true;
     std::vector<T> m_data;
-    std::vector<PropertyWidget<T>*> m_children;
+    std::vector<std::unique_ptr<PropertyWidget<T>>> m_children;
     static constexpr std::size_t m_immediateRows = 4;
     std::size_t m_nextRow = 0;
     std::unique_ptr<QTimer> m_buildTimer;
@@ -570,8 +557,6 @@ public:
         m_invoke->setToolTip("Invoke Method");
         m_invoke->setIcon(QIcon(QString::fromStdString(
             EngineUtils::GetAssetPath("Domain/lib/assets/icons/invoke_icon.png"))));
-        m_invoke->setIconSize(QSize(14, 14));
-        m_invoke->setFixedSize(24, 24);
         QObject::connect(m_invoke, &QPushButton::clicked, [this]() { invokeNow(); });
         m_rowLayout->addWidget(m_invoke, 0);
         refreshInvokeState();

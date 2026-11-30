@@ -1005,8 +1005,7 @@ void SceneViewOptionsToolbar::ShowGizmoMenu()
     //
     // That rule exists because a nested loop keeps firing frameSwapped ->
     // FrameTick -> Engine::Update -> JobSystem::Pump; the hazard is re-entering
-    // the pump from INSIDE a job step, which is how LoadingOverlay and
-    // QProgressDialog got themselves banned. This menu opens from an ordinary
+    // the pump from INSIDE a job step. This menu opens from an ordinary
     // user click on the Qt event loop, never from within a job, so the pump runs
     // normally rather than re-entrantly -- the same position the existing
     // button-menu idiom in ProperyFactory.hpp occupies.

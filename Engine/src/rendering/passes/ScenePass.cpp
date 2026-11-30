@@ -15,7 +15,6 @@
 #include "engine/tilemap/TileDrawList.hpp"
 #include "engine/tilemap/TileRender.hpp"
 #include "engine/core/TimeManager.hpp"
-#include "engine/debug/FrameProfiler.hpp"
 #include <algorithm>
 #include <vector>
 
@@ -137,7 +136,6 @@ void ScenePass::Init(){
 
 void ScenePass::Execute(RenderCamera* camera, Scene* scene)
 {
-    ROCK_PROFILE_SCOPE("ScenePass");
     if (!scene) return;
     const auto& objects = scene->GetAllGameObjects();
 

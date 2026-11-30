@@ -1,94 +1,60 @@
 #pragma once
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
-#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
 
+#include "engine/core/System.hpp"
 #include "engine/jobs/Job.hpp"
 
-// Runs long operations without freezing the editor.
-//
-// ── Where it lives ──────────────────────────────────────────────────────────
-// A process-global singleton OUTSIDE any Container, alongside Renderer and
-// AssetManager. That is structural, not stylistic:
-//   - Container::Copy() copies every System, so a JobSystem-as-System would be
-//     duplicated on EnterPlayMode -- two queues, two worker threads.
-//   - Container::Shutdown() deletes every System, so the job that is ENTERING
-//     play mode would be executing out of an object ExitPlayMode later frees.
-//   - Registry::Copy deep-copies every RuntimeObject, and "copy the thread
-//     pool" is nonsense.
-// Not being a System also means Container::Update does not tick it, which is
-// what we want: Pump() must run even at the instant activeContainer is swapped,
-// so it is called explicitly from Engine::Update where that ordering is visible.
-//
-// ── Deliberately NOT an Observable ──────────────────────────────────────────
-// Progress is a PULL: the editor calls SnapshotActive() from its own per-frame
-// update and gets copied-out values. Pushing progress through Observable would
-// put a notify on the same path as worker completion, and Observable::Notify is
-// unlocked and runs Qt handlers inline. Keeping it out of the design means the
-// "a worker must never Notify" rule holds by construction rather than by
-// discipline. This is the same pull-don't-push argument the renderer already
-// makes for resolving cameras at render time.
-class JobSystem {
+class JobSystem final : public System {
 public:
     static JobSystem& Get();
 
-    // Main thread only. Returns immediately.
+    void Init() override;
+    void Update() override { Pump(); }
+    void Shutdown() override;
+    System* Copy() override { return nullptr; }
+    System* Copy(Container*) override { return nullptr; }
+
+    std::size_t MaxWorkerCount() const noexcept { return maxWorkers; }
     JobId Submit(JobDesc desc);
-
-    // Main thread only, once per frame from Engine::Update(), BEFORE the active
-    // container ticks -- so a container-swapping job completes before anything
-    // reads the container that frame. Non-reentrant.
+    bool RequestCancel(JobId id);
     void Pump();
-
-    // Is anything queued, running, or awaiting its main step?
     bool Busy() const;
-    // ...and specifically anything that should raise the modal overlay.
-    bool HasActiveModalJob() const;
-
-    // Copied-out state for the UI, newest last.
     std::vector<JobStatus> SnapshotActive() const;
-
-    // Stop accepting work, join the worker, discard un-installed results.
-    // Idempotent. Must run before Qt is torn down, so the editor calls it first
-    // thing in its own Shutdown; Engine::Shutdown calls it again as a net for a
-    // headless embedding.
-    void Shutdown();
+    std::vector<JobStatus> SnapshotInactive() const;
+    void ClearInactive();
 
 private:
     JobSystem();
-    ~JobSystem();
+    ~JobSystem() override;
     JobSystem(const JobSystem&) = delete;
     JobSystem& operator=(const JobSystem&) = delete;
 
     void WorkerLoop();
-    void Finish(const std::shared_ptr<JobRecord>& rec, bool ok);
+    void Finish(JobRecord* rec);
 
-    // One worker in v1. Every worker half identified so far is serial, and a
-    // single thread makes every race a two-party race with deterministic FIFO
-    // order -- which matters a great deal when introducing the first concurrency
-    // into a codebase whose every invariant assumes there is none.
-    static constexpr int kWorkerThreads = 1;
-
-    // Main-thread slice budget: ~6ms of a 16ms frame, leaving room for the rest
-    // of Engine::Update, paintGL, and Qt. Tune this in Release -- MSVC Debug is
-    // several times slower, so a budget tuned there buys nothing in Release.
+    static constexpr std::size_t kInitialWorkerCount = 6;
     static constexpr int kMainSliceBudgetMs = 6;
+    static constexpr int kMaxInactiveJobs = 64;
 
     mutable std::mutex      m_mutex;
     std::condition_variable m_cv;
 
-    std::deque<std::shared_ptr<JobRecord>>  m_queued;      // main -> worker
-    std::vector<std::shared_ptr<JobRecord>> m_workerDone;  // worker -> main
-    std::vector<std::shared_ptr<JobRecord>> m_active;      // everything live
+    std::deque<JobRecord*> queuedJobs;
+    std::vector<JobRecord*> completedJobs;
+    std::vector<JobRecord*> mainThreadJobs;
+    std::vector<JobRecord*> activeJobs;
+    std::vector<JobRecord*> stoppedJobs;
+    std::deque<JobStatus> inactiveJobs;
 
-    // Main-thread only; never touched by the worker, so it needs no lock.
-    std::vector<std::shared_ptr<JobRecord>> m_mainQueue;
-
-    std::vector<std::thread> m_workers;
+    const std::size_t maxWorkers;
+    std::vector<std::thread> workers;
+    std::size_t activeWorkers = 0;
     bool  m_stopping = false;
-    bool  m_pumping  = false;   // reentrancy guard -- see Pump()
+    bool  m_pumping  = false;
     JobId m_nextId   = 1;
 };

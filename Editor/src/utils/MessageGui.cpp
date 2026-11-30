@@ -1,57 +1,50 @@
 #include "utils/MessageGui.hpp"
+#include <limits>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QStyle>
 #include "dock-widgets/ConsoleGui.hpp"
-#include <QFrame>
 #include "utils/EditorUtils.hpp"
 #include "engine/utils/EngineUtils.hpp"
 
-// Dark Theme Colors
-static constexpr const char* FONT_FAMILY = "Consolas";
-static constexpr int FONT_SIZE = 13;
-
-// Lazy-initialized colors (to avoid static initialization before QApplication)
-static QColor* BG_DARK = nullptr;
-static QColor* FG_TEXT = nullptr;
-
-static QColor* BORDER_COMMENT = nullptr;
-static QColor* BORDER_WARNING = nullptr;
-static QColor* BORDER_ALERT = nullptr;
-
-static void InitializeColors() {
-    if (!BG_DARK) {
-        BG_DARK = new QColor(25, 25, 25);
-        FG_TEXT = new QColor(230, 230, 230);
-        BORDER_COMMENT = new QColor(90, 90, 90, 125);
-        BORDER_WARNING = new QColor(255, 150, 50, 125);
-        BORDER_ALERT = new QColor(255, 80, 80, 125);
-    }
-}
-
-//
-// Apply style ONLY to the outermost widget
-//
-static void ApplyOuterBorder(QWidget* target, const std::string& type)
+namespace
 {
-    InitializeColors();
-    QColor border;
+class WordWrapLabel final : public QLabel
+{
+public:
+    explicit WordWrapLabel(QWidget* parent = nullptr) : QLabel(parent) {}
 
-    if (type == "warning") border = *BORDER_WARNING;
-    else if (type == "alert") border = *BORDER_ALERT;
-    else border = *BORDER_COMMENT;  // default/comment
+    bool hasHeightForWidth() const override { return true; }
 
-    QString style = QString(R"(
-    QWidget#MessageRoot {
-        background-color: %1;
-        border-radius: 6px;
-        border: 1px solid %2;
+    int heightForWidth(int width) const override
+    {
+        const QMargins margins = contentsMargins();
+        const int textWidth = qMax(0, width - margins.left() - margins.right());
+        const QRect bounds = fontMetrics().boundingRect(
+            QRect(0, 0, textWidth, std::numeric_limits<int>::max()),
+            Qt::AlignLeft | Qt::TextWordWrap,
+            text());
+
+        return bounds.height() + margins.top() + margins.bottom();
     }
-    )")
-    .arg(BG_DARK->name())
-    .arg(border.name(QColor::HexArgb));  // include alpha
 
+    QSize minimumSizeHint() const override
+    {
+        QSize hint = QLabel::minimumSizeHint();
+        hint.setWidth(0);
+        return hint;
+    }
 
-    target->setStyleSheet(style);
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setFont(font());
+        painter.setPen(palette().color(foregroundRole()));
+        painter.drawText(contentsRect(), alignment() | Qt::TextWordWrap, text());
+    }
+};
 }
-
 
 // ======================================================================
 //  MessageGui Implementation
@@ -68,58 +61,47 @@ MessageGui::MessageGui(ConsoleGui* parent, Message* msg)
             return true;
         });
 
-    // Widgets
-    file_path = new EditorUtils::ClickableLabel(this);
-    count     = new QLabel(this);
-    text      = new QLabel(this);
-    type      = new QLabel(this);
+    // Widgets. Visual styling is defined in default.qss.
+    count = new QLabel(this);
+    text  = new WordWrapLabel(this);
 
-    // Word wrap and interaction
-    text->setWordWrap(true);
-    text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    count->setObjectName("ConsoleMessageCount");
+    text->setObjectName("ConsoleMessageText");
 
-    type->setAlignment(Qt::AlignCenter);
-    type->setStyleSheet("font-weight: bold;");
+    // Let the complete card own pointer interaction, including clicks over labels.
+    text->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    text->setAttribute(Qt::WA_TransparentForMouseEvents);
+    count->setAttribute(Qt::WA_TransparentForMouseEvents);
 
-    count->setAlignment(Qt::AlignRight);
+    count->setAlignment(Qt::AlignCenter);
+    count->setFixedSize(20, 20);
+    setCursor(Qt::PointingHandCursor);
 
-    // Outer layout
-    auto* main_layout = new QVBoxLayout(this);
-    main_layout->setContentsMargins(12, 10, 12, 10);
+    // The thick colored left border indicates the message type, leaving the
+    // compact content row for the wrapped text and circular count badge.
+    auto* main_layout = new QHBoxLayout(this);
+    main_layout->setContentsMargins(8, 5, 8, 5);
     main_layout->setSpacing(6);
+    main_layout->addWidget(text, 1);
+    main_layout->addWidget(count, 0, Qt::AlignRight | Qt::AlignVCenter);
 
-    // Header row
-    auto* header_layout = new QHBoxLayout();
-    header_layout->setSpacing(8);
-    header_layout->setContentsMargins(0,0,0,0);
-
-    header_layout->addWidget(type);
-    header_layout->addWidget(file_path, 1);
-    header_layout->addWidget(count);
-
-    // Divider
-    auto* divider = new QFrame(this);
-    divider->setFrameShape(QFrame::HLine);
-    divider->setStyleSheet("color: #444;");
-
-    // Add items
-    main_layout->addLayout(header_layout);
-    main_layout->addWidget(divider);
-    main_layout->addWidget(text);
-
-    //
-    // Apply styles
-    //
-    ApplyOuterBorder(this, msg->type);
     Update();
 
-    // Set path
+    // The path is no longer rendered as a link. It is available on hover and
+    // clicking anywhere on the card opens the originating source location.
     fullPath = EngineUtils::GetAssetPath(msg->file_name) + ":" + msg->line_num;
-    file_path->setFilePath(QString::fromStdString(fullPath));
+    setToolTip(QString::fromStdString(fullPath));
+}
 
-    connect(file_path, &EditorUtils::ClickableLabel::clicked, [this]() {
-        EditorUtils::OpenInVSCode(file_path->getFilePath().toStdString());
-    });
+void MessageGui::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && !fullPath.empty()) {
+        EditorUtils::OpenInVSCode(fullPath);
+        event->accept();
+        return;
+    }
+
+    QWidget::mouseReleaseEvent(event);
 }
 
 
@@ -150,13 +132,17 @@ void MessageGui::Update()
     }
 
     // Update contents
-    file_path->setText(QString::fromStdString(msg->file_name));
     count->setText(QString::number(msg->count));
     text->setText(QString::fromStdString(msg->text));
-    type->setText("[" + QString::fromStdString(msg->type).toUpper() + "]");
 
-    // Re-apply outer border only if type changed
-    ApplyOuterBorder(this, msg->type);
+    const QString messageType = QString::fromStdString(msg->type).toLower();
+    if (property("messageType").toString() != messageType) {
+        setProperty("messageType", messageType);
+
+        // Dynamic QSS properties require repolishing when their value changes.
+        style()->unpolish(this);
+        style()->polish(this);
+    }
 
     adjustSize();
 }
