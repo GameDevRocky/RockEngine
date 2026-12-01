@@ -276,6 +276,13 @@ void SceneViewGui::keyPressEvent(QKeyEvent* event) {
     inputManager->SetKeyState(event->key(), true);
 }
 
+bool SceneViewGui::TryGetCameraWorldPosition(glm::vec2& position) const {
+    const auto* camera = editorView ? editorView->GetEditorCamera() : nullptr;
+    if (!camera) return false;
+    position = camera->GetPosition();
+    return true;
+}
+
 void SceneViewGui::FrameSelection() {
     if (!editorView) return;
     auto* container = Engine::Get()->GetActiveContainer();

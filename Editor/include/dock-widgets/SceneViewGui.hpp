@@ -45,6 +45,8 @@ public:
     // the view. Public so other panels (e.g. the Hierarchy) can trigger "frame
     // selected" via SceneViewGui::Get()->FrameSelection().
     void FrameSelection();
+    QSize FramebufferSize() const { return QSize(PixelWidth(), PixelHeight()); }
+    bool TryGetCameraWorldPosition(glm::vec2& position) const;
 
 protected:
     void DrawGizmos();

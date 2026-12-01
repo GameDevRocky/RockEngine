@@ -15,6 +15,8 @@
 #include <QPainter>
 #include <QSignalBlocker>
 #include "dock-widgets/SceneViewGui.hpp"
+#include "dock-widgets/GameViewGui.hpp"
+#include "engine/rendering/cameras/RenderCamera.hpp"
 
 #include "engine/commands/EditorSettingCommand.hpp"
 #include "engine/components/BoxCollider.hpp"
@@ -88,7 +90,8 @@ private:
 
 class SceneSectionStrip final : public QWidget {
 public:
-    SceneSectionStrip(QWidget* parent, QWidget* fpsSection, GameViewToolbar** gameSection);
+    SceneSectionStrip(QWidget* parent, QWidget* fpsSection, QWidget* dimensions,
+                      GameViewToolbar** gameSection);
     void UpdateDrop(QWidget* section, const QPoint& globalPosition, bool commit);
     void ClearDrop() { marker->hide(); }
     SceneTilePalette* palette = nullptr;
@@ -145,7 +148,8 @@ void SceneSectionHandle::mouseReleaseEvent(QMouseEvent* event)
     event->accept();
 }
 
-SceneSectionStrip::SceneSectionStrip(QWidget* parent, QWidget* fpsSection, GameViewToolbar** gameSection)
+SceneSectionStrip::SceneSectionStrip(QWidget* parent, QWidget* fpsSection, QWidget* dimensions,
+                                     GameViewToolbar** gameSection)
     : QWidget(parent), row(new QHBoxLayout(this)),
       orderKey(gameSection ? QStringLiteral("gameToolbar/sectionOrder")
                            : QStringLiteral("sceneToolbars/sectionOrder"))
@@ -161,21 +165,26 @@ SceneSectionStrip::SceneSectionStrip(QWidget* parent, QWidget* fpsSection, GameV
     marker->hide();
     if (gameSection) {
         *gameSection = new GameViewToolbar(this);
-        sections = {*gameSection, fpsSection};
-        sectionIds = QStringList{QStringLiteral("aspect"), QStringLiteral("fps")};
-        order = {0, 1};
+        sections = {*gameSection, fpsSection, dimensions};
+        sectionIds = QStringList{QStringLiteral("aspect"), QStringLiteral("fps"),
+                                 QStringLiteral("dimensions")};
+        order = {0, 1, 2};
     } else {
         palette = new SceneTilePalette(this);
-        sections = {new SceneToolsToolbar(this), new SceneViewOptionsToolbar(this), palette, fpsSection};
+        sections = {new SceneToolsToolbar(this), new SceneViewOptionsToolbar(this), palette,
+                    fpsSection, dimensions};
         sectionIds = QStringList{QStringLiteral("tools"), QStringLiteral("viewOptions"),
-                                 QStringLiteral("tilePalette"), QStringLiteral("fps")};
-        order = {0, 1, 2, 3};
+                                 QStringLiteral("tilePalette"), QStringLiteral("fps"),
+                                 QStringLiteral("dimensions")};
+        order = {0, 1, 2, 3, 4};
     }
 
     QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
     auto saved = settings.value(orderKey).toStringList();
     if (!gameSection && saved.size() == 3)
         saved.append(QStringLiteral("fps"));
+    if (saved.size() == (gameSection ? 2 : 4))
+        saved.append(QStringLiteral("dimensions"));
     if (saved.size() == static_cast<qsizetype>(order.size())) {
         std::vector<int> restored(order.size());
         std::vector<bool> seen(order.size());
@@ -391,7 +400,82 @@ static QToolBar* CreateDockToolbar(QWidget* parent, QOpenGLWidget* viewport, Gam
     });
     sampler->start(500);
 
-    scroll->setWidget(new SceneSectionStrip(scroll->viewport(), fpsSection, gameSection));
+    QWidget* dimensions = nullptr;
+    {
+        auto* scene = gameSection ? nullptr : static_cast<SceneViewGui*>(viewport);
+        auto* game = gameSection ? static_cast<GameViewGui*>(viewport) : nullptr;
+        dimensions = new QWidget(scroll->viewport());
+        dimensions->setObjectName(QStringLiteral("SceneDimensionsSection"));
+        dimensions->setFixedHeight(kDockControlSize);
+        auto* layout = new QHBoxLayout(dimensions);
+        layout->setContentsMargins(0, 0, 4, 0);
+        layout->setSpacing(6);
+        layout->addWidget(new SceneSectionHandle(dimensions));
+        auto* collapse = new QToolButton(dimensions);
+        collapse->setObjectName(QStringLiteral("SceneToolbarCollapse"));
+        collapse->setFixedSize(14, kDockControlSize);
+        collapse->setFocusPolicy(Qt::NoFocus);
+        layout->addWidget(collapse);
+        auto* contents = new QWidget(dimensions);
+        auto* readouts = new QHBoxLayout(contents);
+        readouts->setContentsMargins(0, 0, 0, 0);
+        readouts->setSpacing(6);
+        layout->addWidget(contents);
+        const auto collapsedKey = gameSection ? QStringLiteral("gameToolbar/dimensions/collapsed")
+                                              : QStringLiteral("sceneToolbars/dimensions/collapsed");
+        const auto applyCollapsed = [collapse, contents](bool collapsed) {
+            contents->setVisible(!collapsed);
+            collapse->setArrowType(collapsed ? Qt::RightArrow : Qt::LeftArrow);
+            const auto text = collapsed ? QObject::tr("Expand Dimensions") : QObject::tr("Collapse Dimensions");
+            collapse->setToolTip(text);
+            collapse->setAccessibleName(text);
+        };
+        QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+        applyCollapsed(settings.value(collapsedKey, false).toBool());
+        QObject::connect(collapse, &QToolButton::clicked, dimensions, [=] {
+            const bool collapsed = !contents->isHidden();
+            applyCollapsed(collapsed);
+            QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+            settings.setValue(collapsedKey, collapsed);
+        });
+        const auto addReadout = [&](const QString& tooltip) {
+            auto* label = new QLabel(contents);
+            label->setToolTip(tooltip);
+            readouts->addWidget(label);
+            return label;
+        };
+        auto* width = addReadout(QObject::tr("Viewport width in framebuffer pixels"));
+        auto* height = addReadout(QObject::tr("Viewport height in framebuffer pixels"));
+        auto* cameraX = addReadout(QObject::tr("Rendering camera X position in world units"));
+        auto* cameraY = addReadout(QObject::tr("Rendering camera Y position in world units"));
+        const auto refresh = [scene, game, width, height, cameraX, cameraY] {
+            const auto update = [](QLabel* label, const QString& text) {
+                if (label->text() != text) label->setText(text);
+            };
+            const auto size = game ? game->FramebufferSize() : scene->FramebufferSize();
+            update(width, QStringLiteral("W %1").arg(size.width()));
+            update(height, QStringLiteral("H %1").arg(size.height()));
+            glm::vec2 position{};
+            bool available = false;
+            if (game) {
+                if (const auto* camera = game->ActiveRenderCamera()) {
+                    position = camera->GetPosition();
+                    available = true;
+                }
+            } else {
+                available = scene->TryGetCameraWorldPosition(position);
+            }
+            const auto coordinate = [available](float value) {
+                return available ? QString::number(value, 'f', 2) : QStringLiteral("—");
+            };
+            update(cameraX, QStringLiteral("CX %1").arg(coordinate(position.x)));
+            update(cameraY, QStringLiteral("CY %1").arg(coordinate(position.y)));
+        };
+        QObject::connect(viewport, &QOpenGLWidget::frameSwapped, dimensions, refresh);
+        QObject::connect(viewport, &QOpenGLWidget::resized, dimensions, refresh);
+        refresh();
+    }
+    scroll->setWidget(new SceneSectionStrip(scroll->viewport(), fpsSection, dimensions, gameSection));
 
     // Let the sections scroll without the standard QToolBar overflow extension.
     class FitScroll final : public QObject {

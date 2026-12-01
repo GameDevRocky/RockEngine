@@ -25,6 +25,10 @@ public:
     }
     void Init();
     QToolBar* CreateToolbar(QWidget* parent);
+    QSize FramebufferSize() const { return QSize(PixelWidth(), PixelHeight()); }
+    const RenderCamera* ActiveRenderCamera() const {
+        return gameView && gameView->HasActiveCamera() ? gameView->GetCamera() : nullptr;
+    }
     explicit GameViewGui(QWidget* parent = nullptr);
 
 protected:
