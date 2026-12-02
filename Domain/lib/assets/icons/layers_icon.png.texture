@@ -1,0 +1,7 @@
+type: Texture2D
+id: ee5bc822d4648913c043b727c2b47953
+path: Domain/lib/assets/icons/layers_icon.png
+filtering: linear
+wrap: repeat
+sprites:
+  []

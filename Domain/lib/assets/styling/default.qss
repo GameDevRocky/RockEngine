@@ -358,11 +358,12 @@ QComboBox::down-arrow
  *===========================================================================*/
 .QCheckBox::indicator
 {
-    border: 2px solid rgb(150, 150, 150);
-    border-radius: 8px;
+    margin: 1px 0px;
+    border: 1px solid rgb(70, 70, 70);
+    border-radius: 6px;
     width: 12px;
     height: 12px;
-    background: transparent;
+    background: rgb(30, 30, 30);
 }
 
 .QCheckBox::indicator:disabled
@@ -630,7 +631,7 @@ QDoubleSpinBox {
     background: transparent;
     border: 1px solid transparent;
     border-radius: 6px;
-    padding: 4px;
+    padding: 1px;
     color: rgb(220, 220, 220);
     selection-background-color: rgb(70, 70, 70);
     selection-color: rgb(255, 255, 255);

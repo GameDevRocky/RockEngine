@@ -4,9 +4,9 @@ components:
     enabled: true
     type: Transform
     gameobject: fdf9523b905ef98c2dce7d1afc8662ed
-    localPosition: [-3715.4414, -2350.266]
-    localRotation: 32.772278
-    localScale: [1, 1]
+    localPosition: [3.4585636, 0.7472477]
+    localRotation: 32.772118
+    localScale: [0.1, 0.1]
     parent_id: ~
   - id: f07154fff273fc0be169683fa4935691
     enabled: true
@@ -18,7 +18,7 @@ components:
       velocity:
         - 0
         - 0
-      speed: 21
+      speed: 0.13
       friction: 0.95
       camera: 0a14507c32ffbde319398347ae800168
       emit:
@@ -35,7 +35,7 @@ components:
       bullet_pool: 370512c57b07c73ad7162bdf3ee85904
       fire_rate: 0.1
       bullet_spread: 9
-      muzzle_offset: 300
+      muzzle_offset: 10
       muzzle_count: 4
   - id: 226e591b3871f38ee54f3c7a60abd0ca
     enabled: true
@@ -81,9 +81,9 @@ components:
     enabled: true
     type: Transform
     gameobject: 128a2068a964c097fd62f2c7f8c466bb
-    localPosition: [-79.561874, -43.13965]
-    localRotation: -1.7268385e-06
-    localScale: [0.98882866, 1.0000001]
+    localPosition: [-79.56189, -43.140137]
+    localRotation: -3.4536765e-06
+    localScale: [0.9888287, 1.0000002]
     parent_id: 2d7967f4224d173abdeb11b19d8a9f99
   - id: f204c3f54bd7bacf198d94f9437e6a82
     enabled: true
@@ -103,9 +103,9 @@ components:
     enabled: true
     type: Transform
     gameobject: 78abb3f0db5c7aa72955744510eb89d3
-    localPosition: [-0.4434662, 92.5957]
-    localRotation: -1.7075471e-06
-    localScale: [1.0000001, 1.0000001]
+    localPosition: [-0.44348145, 92.5957]
+    localRotation: -3.4150937e-06
+    localScale: [1.0000002, 1.0000002]
     parent_id: 2d7967f4224d173abdeb11b19d8a9f99
   - id: aaf3abdf8869af83270d2195ed45e41a
     enabled: true
@@ -125,9 +125,9 @@ components:
     enabled: true
     type: Transform
     gameobject: f25f2e450175e9a779d88718a22afff5
-    localPosition: [-3.2324066, -2.1186523]
-    localRotation: -8.537736e-06
-    localScale: [1.0000001, 1.0000001]
+    localPosition: [-3.232483, -2.1191406]
+    localRotation: -1.0245281e-05
+    localScale: [1.0000002, 1.0000002]
     parent_id: 2d7967f4224d173abdeb11b19d8a9f99
   - id: 0c6b32fe1e973ba42f6e96c81d33c1a3
     enabled: true
@@ -147,9 +147,9 @@ components:
     enabled: true
     type: Transform
     gameobject: dfcc941c6d90526f092e34d0eb7d1e85
-    localPosition: [55.31862, -73.149414]
-    localRotation: -8.537736e-06
-    localScale: [1.0000001, 1.0000001]
+    localPosition: [55.318604, -73.1499]
+    localRotation: -1.0245281e-05
+    localScale: [1.0000002, 1.0000002]
     parent_id: 2d7967f4224d173abdeb11b19d8a9f99
   - id: 152a23d040bf8957427c316c5f3a94ee
     enabled: true
@@ -169,15 +169,15 @@ components:
     enabled: true
     type: Transform
     gameobject: 2f261114e77f0a83fc0b07602161ee6e
-    localPosition: [-0.00022888184, -0.0043945312]
-    localRotation: -1.7075471e-06
-    localScale: [1.0000001, 1.0000001]
+    localPosition: [-0.0004272461, -0.0048828125]
+    localRotation: -3.4150937e-06
+    localScale: [1.0000002, 1.0000002]
     parent_id: 2d7967f4224d173abdeb11b19d8a9f99
   - id: c15b87b76f55bc24f5ebb53f713c1c4c
     enabled: true
     type: Transform
     gameobject: 0f988cbafbfe8b595bb7b4c73d4507e5
-    localPosition: [-15.486179, -132.54639]
+    localPosition: [-15.486267, -132.54633]
     localRotation: 0
     localScale: [1, 1]
     parent_id: cb3a71cc2afae4ab4faead5ba3cb1e26
@@ -199,7 +199,7 @@ components:
     enabled: true
     type: Transform
     gameobject: 16ade0e77cc80ecee1e580d428df7ecb
-    localPosition: [0.29554558, -233.00732]
+    localPosition: [0.29541016, -233.00696]
     localRotation: -90
     localScale: [0.99999964, 0.99999964]
     parent_id: c15b87b76f55bc24f5ebb53f713c1c4c
@@ -238,7 +238,7 @@ components:
     enabled: true
     type: Transform
     gameobject: 6d2716c5bce63ad0ba3c81222dc008df
-    localPosition: [-13.763889, -175.4253]
+    localPosition: [-13.763916, -175.42535]
     localRotation: -92.81315
     localScale: [0.9999995, 0.9999995]
     parent_id: cb3a71cc2afae4ab4faead5ba3cb1e26
@@ -248,8 +248,8 @@ components:
     gameobject: 6d2716c5bce63ad0ba3c81222dc008df
     lightType: 1
     color: [0.95686275, 0.95686275, 0.95686275, 1]
-    intensity: 1
-    range: 2900.5894
+    intensity: 0.25
+    range: 40.150146
     innerRadius: 0
     falloff: 1
     innerAngle: 26.77359
@@ -262,7 +262,7 @@ components:
     enabled: true
     type: Transform
     gameobject: 0a14507c32ffbde319398347ae800168
-    localPosition: [-250.32343, 73.69977]
+    localPosition: [2.0597556, 2.4878774]
     localRotation: 0
     localScale: [1, 1]
     parent_id: ~
@@ -271,7 +271,7 @@ components:
     type: Camera
     gameobject: 0a14507c32ffbde319398347ae800168
     projection: 0
-    orthoSize: 1678.8335
+    orthoSize: 135.92276
     clearFlags: 0
     clearColor: [0.11764706, 0.11764706, 0.11764706, 1]
     priority: 0
@@ -290,9 +290,9 @@ components:
     module: CameraShake
     class: CameraShake
     fields:
-      strength: 38
-      duration: 0.36
-      frequency: 28
+      strength: 3.5
+      duration: 0.28
+      frequency: 12
       decay: true
       dx: 0
       dy: 0
@@ -333,8 +333,8 @@ components:
     type: Grid
     gameobject: e06d5f3d0bbeefa749ee3c7e9f5123f2
     cellSize:
-      - 1
-      - 1
+      - 32
+      - 32
     gapSize:
       - 0
       - 0
@@ -360,7 +360,7 @@ components:
     color: [1, 1, 1, 1]
     tileSizingMode: FillCell
     sortingLayer: Default
-    sortingOrder: 0
+    sortingOrder: -4
   - id: 32fb44831bfc816b0201fc19ba633c86
     enabled: true
     type: Transform
@@ -604,7 +604,7 @@ components:
     enabled: true
     type: Transform
     gameobject: 39aab30b6216e0ee461085d6ff0fa759
-    localPosition: [-15.484253, -132.54736]
+    localPosition: [-15.484009, -132.54834]
     localRotation: -1.0245276e-05
     localScale: [1.0000008, 1.0000008]
     parent_id: fcdf1b93b3bc6625f1f93dd9aa8baf51
@@ -626,7 +626,7 @@ components:
     enabled: true
     type: Transform
     gameobject: 3b135ce2a0d6dc1bc918747a5daacfb4
-    localPosition: [150.00208, -0.0009765625]
+    localPosition: [150.00195, -0.0009765625]
     localRotation: 101.23959
     localScale: [0.9999996, 0.9999996]
     parent_id: d64e6281c521f949eabb0ddf75e5b801
@@ -665,7 +665,7 @@ components:
     enabled: true
     type: Transform
     gameobject: 3fb3fc3d98e2c2cf4e3813b9b135a9b2
-    localPosition: [-10.0008545, -286.05713]
+    localPosition: [-10.000732, -286.0581]
     localRotation: -92.81315
     localScale: [1.0000002, 1.0000002]
     parent_id: fcdf1b93b3bc6625f1f93dd9aa8baf51
@@ -730,7 +730,7 @@ components:
     gameobject: 6f57b5ced6648402132cddb7547dc232
     localPosition: [8677.685, 352.59277]
     localRotation: 0
-    localScale: [1, 1]
+    localScale: [0.1, 0.1]
     parent_id: ~
   - id: b4abeb14fa04165aa2b799df09247f70
     enabled: true
@@ -769,7 +769,7 @@ components:
     gameobject: 4c136a0729bc8e6e985f1ee3596ec5a7
     localPosition: [1576.5746, 552.7452]
     localRotation: 0
-    localScale: [0.5851363, 0.5851363]
+    localScale: [0.05, 0.05]
     parent_id: ~
   - id: 477184f71088ab1c234006439a74c430
     enabled: false
@@ -797,7 +797,7 @@ components:
     module: Bullet
     class: Bullet
     fields:
-      speed: 4400
+      speed: 750
       lifetime: 12.9
       ricochet: false
       impact_count: 14
@@ -813,7 +813,7 @@ components:
         - [0, 1, -1, -1]
         - [1, 0, -1, -1]
       wrap: 0
-    widthMultiplier: 50
+    widthMultiplier: 1
     startColor: [1, 1, 1, 1]
     endColor: [1, 0.5647059, 0.2509804, 0]
     material_id: m_trail

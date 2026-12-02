@@ -5,6 +5,8 @@
 #include <QTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QCryptographicHash>
+#include <QSettings>
 #include <QDir>
 #include <QFont>
 #include <QStringList>
@@ -23,6 +25,7 @@
 #include "dock-widgets/HierarchyGui.hpp"
 #include <QCoreApplication>
 #include "engine/jobs/JobSystem.hpp"
+#include "engine/core/SceneManager.hpp"
 #include "engine/utils/EngineUtils.hpp"
 #include "engine/input/GamepadService.hpp"
 #include "mcp/McpServer.hpp"
@@ -31,6 +34,47 @@
 #include <algorithm>
 
 namespace {
+
+QString SceneSessionKey() {
+    const auto root = QFileInfo(QString::fromStdString(EngineUtils::GetAssetRoot()));
+    const auto canonicalRoot = root.canonicalFilePath();
+    const auto workspaceId = QCryptographicHash::hash(
+        (canonicalRoot.isEmpty() ? root.absoluteFilePath() : canonicalRoot).toUtf8(),
+        QCryptographicHash::Sha256).toHex();
+    return QStringLiteral("sceneSessions/") + QString::fromLatin1(workspaceId);
+}
+
+SceneManager* EditorSceneManager() {
+    auto* world = Engine::Get()->GetEditorContainer();
+    return world ? world->FindSystem<SceneManager>() : nullptr;
+}
+
+void RestoreSceneSession() {
+    auto* manager = EditorSceneManager();
+    if (!manager) return;
+
+    QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+    for (const auto& path : settings.value(SceneSessionKey()).toStringList()) {
+        const auto resolved = QDir::isAbsolutePath(path) ? path
+            : QString::fromStdString(EngineUtils::GetAssetPath(path.toStdString()));
+        if (QFileInfo(resolved).isFile()) manager->LoadScene(resolved.toStdString());
+    }
+}
+
+void SaveSceneSession() {
+    auto* manager = EditorSceneManager();
+    if (!manager) return;
+
+    QStringList paths;
+    for (const auto* scene : manager->GetScenes()) {
+        if (scene && !scene->GetPath().empty()) {
+            const auto path = QString::fromStdString(EngineUtils::ToAssetRelative(scene->GetPath()));
+            if (!paths.contains(path)) paths.append(path);
+        }
+    }
+    QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
+    settings.setValue(SceneSessionKey(), paths);
+}
 
 void ApplyComboPopupMask(QWidget* widget) {
     if (!widget || widget->width() <= 0 || widget->height() <= 0) return;
@@ -245,6 +289,7 @@ void Editor::PostInit() {
     // Keep it transparent until the splash transition finishes.
     if (splash->isVisible()) mainWindow->setWindowOpacity(0.0);
     mainWindow->PostInit();
+    RestoreSceneSession();
     splash->End(mainWindow);
 
     // Local IPC endpoint for external tooling. Deliberately last: the moment this
@@ -302,6 +347,7 @@ void Editor::Shutdown() {
     // Before everything else: stop accepting requests and drop open connections, so no
     // external tool call can land on an engine that is already coming apart.
     mcp::McpServer::Shutdown();
+    SaveSceneSession();
 
     // First, before any Qt teardown. A job completing against a half-destroyed
     // MainWindow (or a deleted QApplication) is the one way this shutdown order

@@ -324,7 +324,12 @@ void RuntimeBar::Init() {
 
     rightLayout->addStretch(1);
     for (bool layers : {false, true}) {
-        auto* button = new QPushButton(layers ? tr("Layers") : tr("Tags"), right);
+        auto* button = new QPushButton(right);
+        button->setIcon(QIcon(GetAssetPath(layers
+            ? "Domain/lib/assets/icons/layers_icon.png"
+            : "Domain/lib/assets/icons/tag_icon.png").c_str()));
+        button->setIconSize(QSize(14, 14));
+        button->setAccessibleName(layers ? tr("Layers") : tr("Tags"));
         button->setObjectName(QStringLiteral("RuntimeBarDefinitionsButton"));
         button->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
         button->setToolTip(layers ? tr("Edit sorting layers in Edit mode") : tr("Edit tags in Edit mode"));

@@ -8,7 +8,7 @@ from Bullet import Bullet
 
 class TopDownController(ScriptableComponent):
     velocity : Reflect[Vector2, ReadOnly()] = Vector2(0,0)
-    speed : Reflect[float, Slider, Step(1), Range(1, 100)] = 1.00
+    speed : Reflect[float, Slider, Step(0.01), Range(0, 1)] = 1.00
     friction : Reflect[float, Slider, Step(0.05), Range(0, 1)] = 0.8
     camera : Camera
 

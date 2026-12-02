@@ -40,6 +40,9 @@ viewport belong in a separate integration suite.
   calls `FrameTick()` only when ≥32ms (~2 frames) pass with no swap — e.g. no viewport visible,
   minimized, or occluded — so scripts/logic never freeze. On a healthy loop it never fires.
 - `app->exec()` (in `PostInit`) blocks as the app's main loop.
+- The editor saves its loaded scene paths in per-workspace `QSettings` at shutdown and queues
+  them for loading after the main window initializes. Missing scene files are skipped; runtime
+  copies and unsaved scene contents are not part of the session.
 - Entry order from `src/main.cpp`: `Engine::Init → Editor::Init → Engine::PostInit →
   Editor::PostInit` (blocks) → shutdown in reverse.
 - Shutdown deletes `MainWindow` before `QApplication`; its owned `QOpenGLWidget`s must release
