@@ -53,6 +53,7 @@ void ViewportWidget::initializeGL()
 
     view = CreateView(PixelWidth(), PixelHeight());
     OnViewInitialized();
+    if (view) Q_EMIT ViewInitialized();
 }
 
 void ViewportWidget::resizeGL(int w, int h)

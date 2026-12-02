@@ -10,6 +10,7 @@
 #include <QUrl>
 #include <yaml-cpp/yaml.h>
 
+#include "dock-widgets/SceneViewGui.hpp"
 #include "engine/rendering/core/AssetManager.hpp"
 #include "engine/rendering/core/Sprite.hpp"
 #include "utils/AssetFilterProxyModel.hpp"
@@ -20,6 +21,7 @@ FolderAssetModel::FolderAssetModel(AssetFilterProxyModel* source, QObject* paren
     : QAbstractListModel(parent), m_source(source)
 {
     auto refresh = [this] { QueueRefresh(); };
+    connect(SceneViewGui::Get(), &ViewportWidget::ViewInitialized, this, refresh, Qt::QueuedConnection);
     connect(source, &QAbstractItemModel::rowsInserted, this, refresh);
     connect(source, &QAbstractItemModel::rowsRemoved, this, refresh);
     connect(source, &QAbstractItemModel::dataChanged, this, refresh);

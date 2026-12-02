@@ -18,6 +18,9 @@ public:
     explicit ViewportWidget(QWidget* parent = nullptr);
     ~ViewportWidget() override;
 
+Q_SIGNALS:
+    void ViewInitialized();
+
 protected:
     // Called once, with a current GL context and Renderer already
     // initialized (glad loaded, AssetManager bootstrapped, blit resources

@@ -11,6 +11,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <QImage>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
 
 #include <any>
 #include <algorithm>
@@ -20,6 +22,50 @@
 #include <vector>
 
 // ─── GL helpers (local to this TU) ───────────────────────────────────────────
+
+namespace {
+class ThumbnailContext {
+public:
+    ThumbnailContext()
+        : previous(QOpenGLContext::currentContext()),
+          previousSurface(previous ? previous->surface() : nullptr)
+    {
+        auto* share = QOpenGLContext::globalShareContext();
+        if (!share) {
+            auto* scene = SceneViewGui::Get();
+            share = scene ? scene->context() : nullptr;
+        }
+        if (!share || !share->isValid() || !glad_glGenFramebuffers) return;
+
+        // Reuse the offscreen context, but rebuild it if Qt changes share groups.
+        static QOffscreenSurface surface;
+        static QOpenGLContext context;
+        if (!context.isValid() || !QOpenGLContext::areSharing(&context, share)) {
+            surface.destroy();
+            context.setShareContext(share);
+            context.setFormat(share->format());
+            if (!context.create() || !QOpenGLContext::areSharing(&context, share)) return;
+            surface.setFormat(context.format());
+            surface.create();
+        }
+        if (surface.isValid() && context.makeCurrent(&surface)) current = &context;
+    }
+
+    ~ThumbnailContext()
+    {
+        if (!current) return;
+        current->doneCurrent();
+        if (previous && previousSurface) previous->makeCurrent(previousSurface);
+    }
+
+    explicit operator bool() const { return current != nullptr; }
+
+private:
+    QOpenGLContext* previous;
+    QSurface* previousSurface;
+    QOpenGLContext* current = nullptr;
+};
+} // namespace
 
 static void makeQuad(GLuint& vao, GLuint& vbo)
 {
@@ -71,11 +117,20 @@ static bool beginFBO(QSize size, GLuint& fbo, GLuint& colorTex,
     }
 
     glad_glViewport(0, 0, size.width(), size.height());
-    glad_glEnable(GL_BLEND);
-    glad_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glad_glClearColor(0.f, 0.f, 0.f, 0.f);
     glad_glClear(GL_COLOR_BUFFER_BIT);
     return true;
+}
+
+// Keep the single quad's straight alpha intact for QImage::Format_RGBA8888.
+static void drawThumbnailQuad(GLuint vao)
+{
+    const GLboolean blendEnabled = glad_glIsEnabled(GL_BLEND);
+    glad_glDisable(GL_BLEND);
+    glad_glBindVertexArray(vao);
+    glad_glDrawArrays(GL_TRIANGLES, 0, 6);
+    glad_glBindVertexArray(0);
+    if (blendEnabled) glad_glEnable(GL_BLEND);
 }
 
 static QPixmap endFBO(QSize size, GLuint fbo, GLuint colorTex,
@@ -100,9 +155,8 @@ static QPixmap renderTextureQuad(QSize size, Texture2D* tex, glm::vec2 uvMin,
     Shader* shader = AssetManager::Get().GetShader("s1");
     if (!tex || !shader) return {};
 
-    SceneViewGui* sv = SceneViewGui::Get();
-    if (!sv || !sv->context() || !sv->context()->isValid()) return {};
-    sv->makeCurrent();
+    ThumbnailContext context;
+    if (!context) return {};
 
     GLuint vao = 0, vbo = 0;
     makeQuad(vao, vbo);
@@ -112,7 +166,6 @@ static QPixmap renderTextureQuad(QSize size, Texture2D* tex, glm::vec2 uvMin,
     if (!beginFBO(size, fbo, colorTex, prevFBO, prevVp)) {
         glad_glDeleteVertexArrays(1, &vao);
         glad_glDeleteBuffers(1, &vbo);
-        sv->doneCurrent();
         return {};
     }
 
@@ -154,15 +207,12 @@ static QPixmap renderTextureQuad(QSize size, Texture2D* tex, glm::vec2 uvMin,
     tex->Bind(0);
     if (has("uTexture")) shader->SetTexture("uTexture", 0);
 
-    glad_glBindVertexArray(vao);
-    glad_glDrawArrays(GL_TRIANGLES, 0, 6);
-    glad_glBindVertexArray(0);
+    drawThumbnailQuad(vao);
     glad_glUseProgram(0);
 
     QPixmap result = endFBO(size, fbo, colorTex, prevFBO, prevVp);
     glad_glDeleteVertexArrays(1, &vao);
     glad_glDeleteBuffers(1, &vbo);
-    sv->doneCurrent();
     return result;
 }
 
@@ -261,9 +311,8 @@ QPixmap forMaterial(const std::string& id)
     Shader* shader = mat->GetShader();
     if (!shader) return {};
 
-    SceneViewGui* sv = SceneViewGui::Get();
-    if (!sv || !sv->context() || !sv->context()->isValid()) return {};
-    sv->makeCurrent();
+    ThumbnailContext context;
+    if (!context) return {};
 
     GLuint vao = 0, vbo = 0;
     makeQuad(vao, vbo);
@@ -273,7 +322,6 @@ QPixmap forMaterial(const std::string& id)
     if (!beginFBO(QSize(kSize, kSize), fbo, colorTex, prevFBO, prevVp)) {
         glad_glDeleteVertexArrays(1, &vao);
         glad_glDeleteBuffers(1, &vbo);
-        sv->doneCurrent();
         return {};
     }
 
@@ -302,15 +350,12 @@ QPixmap forMaterial(const std::string& id)
     if (has("uSize"))  shader->SetVec2("uSize",  glm::vec2(1.f));
     if (has("uPivot")) shader->SetVec2("uPivot", glm::vec2(0.f));
 
-    glad_glBindVertexArray(vao);
-    glad_glDrawArrays(GL_TRIANGLES, 0, 6);
-    glad_glBindVertexArray(0);
+    drawThumbnailQuad(vao);
     glad_glUseProgram(0);
 
     QPixmap result = endFBO(QSize(kSize, kSize), fbo, colorTex, prevFBO, prevVp);
     glad_glDeleteVertexArrays(1, &vao);
     glad_glDeleteBuffers(1, &vbo);
-    sv->doneCurrent();
 
     // Watch everything the picture was drawn from, not just the material: a
     // recoloured texture or a recompiled shader changes it just as much as an
