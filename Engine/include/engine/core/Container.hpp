@@ -6,7 +6,8 @@
 #include "engine/core/SceneManager.hpp"
 #include "engine/core/RuntimeObject.hpp"
 
-#include <type_traits>
+#include <algorithm>
+#include <concepts>
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
@@ -30,10 +31,6 @@ public:
 		mode = newMode;
 		Notify();
 	}
-
-	// Orthogonal pause flag: while paused the mode stays Runtime, so every
-	// existing `== Runtime`/`== Editor` check remains valid. The simulation is
-	// frozen in SceneManager::Update(); StepFrame() advances it exactly one frame.
 	bool IsPaused() const { return paused; }
 	void SetPaused(bool p) { paused = p; }
 	void StepFrame();
@@ -47,9 +44,7 @@ public:
 
 	std::vector<System*> GetAllSystems(){return systems;}
 
-	template <typename T>
-	void AddSystem(T* system) {
-		static_assert(std::is_base_of_v<System, T>, "T must derive from System");
+	void AddSystem(System* system) {
 		if (!system) return;
 
 		systems.push_back(system);
@@ -57,15 +52,36 @@ public:
 		system->Attach(this);
 	}
 
-	template <typename T>
+	template <std::derived_from<System> T>
 	T* FindSystem() {
-		static_assert(std::is_base_of_v<System, T>, "T must derive from System");
 		auto it = systemIndex.find(typeid(T));
 		if (it != systemIndex.end())
 			return static_cast<T*>(it->second);
 		return nullptr;
 	}
 	
+	// Remove an owned system outside container lifecycle callbacks.
+	template <std::derived_from<System> T>
+	bool RemoveSystem() {
+		const std::type_index type = typeid(T);
+		auto it = systemIndex.find(type);
+		if (it == systemIndex.end()) return false;
+
+		System* system = it->second;
+		std::erase(systems, system);
+		systemIndex.erase(it);
+		// If this type was added more than once, expose the previous instance.
+		for (auto previous = systems.rbegin(); previous != systems.rend(); ++previous) {
+			if (std::type_index(typeid(**previous)) == type) {
+				systemIndex.emplace(type, *previous);
+				break;
+			}
+		}
+		system->Shutdown();
+		delete system;
+		return true;
+	}
+
 	Container* Copy();
 
 private:
