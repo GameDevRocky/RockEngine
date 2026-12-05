@@ -14,7 +14,7 @@ public:
     void DestroyJoint(b2JointId jointId);
     b2RayResult CastRay(b2Vec2 origin, b2Vec2 translation, b2QueryFilter filter);
 
-    b2WorldId GetWorldId(){return worldId;}
+    b2WorldId GetWorldId() const {return worldId;}
 
     PhysicsSystem* Copy() override;
     PhysicsSystem* Copy(Container* container) override;

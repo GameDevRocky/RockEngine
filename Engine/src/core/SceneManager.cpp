@@ -4,30 +4,15 @@
 #include "engine/serialization/Registry.hpp"
 #include "engine/core/TimeManager.hpp"
 #include "engine/core/PhysicsSystem.hpp"
-#include "Engine.hpp"
+#include "engine/core/Container.hpp"
 #include "engine/utils/EngineUtils.hpp"
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include "engine/debug/Console.hpp"
 #include "engine/jobs/JobSystem.hpp"
 
 using namespace EngineUtils;
-
-namespace {
-
-// The runtime world can disappear or be replaced while a job is pending.
-// Resolve the original container by ID instead of retaining pointers to it
-// or applying the result to whichever world happens to be active now.
-SceneManager* FindSceneJobTarget(const std::string& containerId) {
-    auto* engine = Engine::Get();
-    for (auto* candidate : {engine->GetEditorContainer(), engine->GetRuntimeContainer()}) {
-        if (candidate && candidate->GetID() == containerId)
-            return candidate->FindSystem<SceneManager>();
-    }
-    return nullptr;
-}
-
-} // namespace
 
 void SceneManager::Init(){
 
@@ -158,7 +143,6 @@ void SceneManager::LoadScene(const std::string& file_path){
     }
 
     const std::string sceneName = std::filesystem::path(finalPath).stem().string();
-    const std::string containerId = container->GetID();
     auto parsed = std::make_shared<YAML::Node>();
 
     JobDesc desc;
@@ -171,12 +155,9 @@ void SceneManager::LoadScene(const std::string& file_path){
         *parsed = YAML::LoadFile(finalPath);
     };
 
-    desc.mainStep = [parsed, finalPath, containerId](JobProgressSink& sink) -> bool {
-        auto* sm = FindSceneJobTarget(containerId);
-        if (!sm) { sink.Fail("the original scene world is no longer available"); return false; }
-
+    desc.mainStep = [this, parsed, finalPath](JobProgressSink& sink) -> bool {
         sink.Report(-1.0f, "Building objects");
-        sm->InstallScene(*parsed, finalPath);
+        InstallScene(*parsed, finalPath);
         return false;
     };
 
@@ -249,7 +230,6 @@ void SceneManager::RemoveScene(const std::string& scene_id) {
     if(!scene) return;
 
     const std::string sceneName = scene->GetName().empty() ? scene_id : scene->GetName();
-    const std::string containerId = container->GetID();
 
     // Graph teardown and its synchronous notifications run as one main-thread
     // step. Interleaving frames with the shutdown cascade could expose stale
@@ -258,10 +238,8 @@ void SceneManager::RemoveScene(const std::string& scene_id) {
     desc.title = "Unloading scene: " + sceneName;
     desc.cancellable = true; // Only before teardown starts.
 
-    desc.mainStep = [scene_id, containerId](JobProgressSink& sink) -> bool {
-        auto* sm = FindSceneJobTarget(containerId);
-        if (!sm) { sink.Fail("the original scene world is no longer available"); return false; }
-        sm->UnloadSceneNow(scene_id);
+    desc.mainStep = [this, scene_id](JobProgressSink&) -> bool {
+        UnloadSceneNow(scene_id);
         return false;
     };
 
@@ -285,9 +263,7 @@ std::vector<Scene*> SceneManager::GetScenes() const {
     return scenes;
 }
 
-void SceneManager::Shutdown(){
-   
-}
+void SceneManager::Shutdown(){}
 
 SceneManager* SceneManager::Copy(){
     SceneManager* copy = new SceneManager();
