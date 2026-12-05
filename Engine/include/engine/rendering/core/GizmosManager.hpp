@@ -186,6 +186,7 @@ private:
     };
     void RegisterComponentIcons();   // populate m_componentIcons once
     void DrawComponentIcons(const glm::mat4& view, const glm::mat4& proj, float viewWidth, float viewHeight);
+    void DrawWorldOrigin(const glm::mat4& vp, float viewWidth, float viewHeight);
     void DrawBoxColliderGizmo(const glm::mat4& view, const glm::mat4& proj, float viewWidth, float viewHeight,
                               class Transform* transform, class BoxCollider* boxCollider);
     void DrawCircleColliderGizmo(const glm::mat4& view, const glm::mat4& proj, float viewWidth, float viewHeight,

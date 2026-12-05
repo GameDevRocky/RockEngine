@@ -57,6 +57,5 @@ protected:
     float friction = 0.0f;
     float bounciness = 0.0f;
     float rollingResistance = 0.0f;
-
     glm::vec2 cachedScale = {1, 1};
 };

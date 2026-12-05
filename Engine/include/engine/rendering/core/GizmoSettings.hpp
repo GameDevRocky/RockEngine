@@ -31,6 +31,7 @@ public:
         Joints,             // joint anchors + link line
         ComponentIcons,     // billboarded component-type icons
         SelectionOutlines,  // white outline around each selected sprite
+        WorldOrigin,        // fixed-size marker at world (0, 0)
         Count
     };
 

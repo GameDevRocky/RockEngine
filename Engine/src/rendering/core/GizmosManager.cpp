@@ -137,6 +137,9 @@ void GizmosManager::DrawGizmos(const glm::mat4& view, const glm::mat4& proj, flo
     using Category = GizmoSettings::Category;
     const GizmoSettings& gizmoSettings = GizmoSettings::Get();
 
+    if (gizmoSettings.ShouldDraw(Category::WorldOrigin))
+        DrawWorldOrigin(proj * view, viewWidth, viewHeight);
+
     // Camera view-region rects, light shapes and component icons are drawn for
     // every object regardless of selection, so they come first -- before the
     // no-selection early-return below.
@@ -2160,6 +2163,27 @@ void GizmosManager::DrawComponentIcons(const glm::mat4& view, const glm::mat4& p
             }
         }
     }
+}
+
+void GizmosManager::DrawWorldOrigin(const glm::mat4& vp, float viewWidth, float viewHeight) {
+    // Project only the anchor; the glyph itself is drawn in screen pixels.
+    const ImVec2 center = WorldToScreen(glm::vec2(0.0f), vp, viewWidth, viewHeight);
+    constexpr float radius = 6.0f;
+    constexpr float arm = 10.0f;
+    constexpr float margin = arm + 2.0f;
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) ||
+        center.x < -margin || center.x > viewWidth + margin ||
+        center.y < -margin || center.y > viewHeight + margin)
+        return;
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    const auto drawMarker = [&](ImU32 color, float thickness) {
+        drawList->AddLine({center.x - arm, center.y}, {center.x + arm, center.y}, color, thickness);
+        drawList->AddLine({center.x, center.y - arm}, {center.x, center.y + arm}, color, thickness);
+        drawList->AddCircle(center, radius, color, 0, thickness);
+    };
+    drawMarker(IM_COL32(20, 24, 30, 230), 3.5f);
+    drawMarker(IM_COL32(240, 244, 250, 255), 1.5f);
 }
 
 ImVec2 GizmosManager::WorldToScreen(const glm::vec2& world, const glm::mat4& vp, float viewWidth, float viewHeight) {

@@ -34,6 +34,7 @@ const char* GizmoSettings::CategoryLabel(Category c) {
         case Category::Joints:            return "Joints";
         case Category::ComponentIcons:    return "Component Icons";
         case Category::SelectionOutlines: return "Selection Outlines";
+        case Category::WorldOrigin:       return "World Origin";
         case Category::Count:             break;
     }
     return "";
