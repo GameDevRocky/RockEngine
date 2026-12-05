@@ -487,16 +487,9 @@ void Scene::Sync(GameObject* obj){
 
 }
 
-Registry* Scene::ResolveRegistry()
-{
-    if (registry) return registry;
-    return container ? container->FindSystem<Registry>() : nullptr;
-}
-
 GameObject* Scene::FindObject(const std::string& id)
 {
-    Registry* reg = ResolveRegistry();
-    return reg ? reg->Find<GameObject>(id) : nullptr;
+    return registry ? registry->Find<GameObject>(id) : nullptr;
 }
 
 void Scene::ForEachRootSubtree(const std::function<void(GameObject*)>& fn)
@@ -516,36 +509,34 @@ void Scene::ForEachRootSubtree(const std::function<void(GameObject*)>& fn)
 
 const std::vector<GameObject*>& Scene::GetRootObjects()
 {
-    const std::uint64_t gen = Registry::Generation();
-    if (cachedRootsGen == gen) return cachedRoots;
+    if (rootsCache.Valid()) return *rootsCache.Value();
 
-    Registry* reg = ResolveRegistry();
-    if (!reg) return cachedRoots; // pre-Init: leave unstamped so it re-resolves
-    cachedRoots.clear();
-    cachedRoots.reserve(rootobject_ids.size());
+    if (!registry) return *rootsCache.Value();
+
+    std::vector<GameObject*> roots;
+    roots.reserve(rootobject_ids.size());
     for (const auto& id : rootobject_ids) {
-        if (GameObject* obj = reg->Find<GameObject>(id))
-            cachedRoots.push_back(obj);
+        if (GameObject* obj = registry->Find<GameObject>(id))
+            roots.push_back(obj);
     }
-    cachedRootsGen = gen;
-    return cachedRoots;
+    rootsCache.Update(std::move(roots));
+    return *rootsCache.Value();
 }
 
 const std::vector<GameObject*>& Scene::GetAllGameObjects()
 {
-    const std::uint64_t gen = Registry::Generation();
-    if (cachedAllGen == gen) return cachedAll;
+    if (allObjectsCache.Valid()) return *allObjectsCache.Value();
 
-    Registry* reg = ResolveRegistry();
-    if (!reg) return cachedAll;
-    cachedAll.clear();
-    cachedAll.reserve(gameobject_ids.size());
+    if (!registry) return *allObjectsCache.Value();
+
+    std::vector<GameObject*> objects;
+    objects.reserve(gameobject_ids.size());
     for (const auto& id : gameobject_ids) {
-        if (GameObject* obj = reg->Find<GameObject>(id))
-            cachedAll.push_back(obj);
+        if (GameObject* obj = registry->Find<GameObject>(id))
+            objects.push_back(obj);
     }
-    cachedAllGen = gen;
-    return cachedAll;
+    allObjectsCache.Update(std::move(objects));
+    return *allObjectsCache.Value();
 }
 
 void Scene::SetPath(const std::string& newPath){

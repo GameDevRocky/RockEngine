@@ -249,24 +249,20 @@ void Transform::MoveChild(const std::string& childId, int targetIndex) {
 }
 
 const std::vector<Transform*>& Transform::GetChildren() {
-    const std::uint64_t gen = Registry::Generation();
-    if (cachedChildrenGen == gen) return cachedChildren;
-
-    cachedChildren.clear();
+    if (childrenCache.Valid()) return *childrenCache.Value();
     if (!registry) {
-        // Not yet initialized — leave the cache empty and unstamped so it
-        // re-resolves once Init() wires up the registry. (No Alert: this is a
-        // normal transient state during load, and it must not spam per frame.)
-        return cachedChildren;
+        childrenCache = {};
+        return *childrenCache.Value();
     }
 
-    cachedChildren.reserve(children_ids.size());
+    std::vector<Transform*> children;
+    children.reserve(children_ids.size());
     for (const std::string& id : children_ids) {
         if (Transform* child = registry->Find<Transform>(id))
-            cachedChildren.push_back(child);
+            children.push_back(child);
     }
-    cachedChildrenGen = gen;
-    return cachedChildren;
+    childrenCache.Update(std::move(children));
+    return *childrenCache.Value();
 }
 
 
@@ -274,21 +270,20 @@ Transform* Transform::GetParent() {
     if (parent_id.empty())
         return nullptr;
 
-    const std::uint64_t gen = Registry::Generation();
-    if (cachedParentGen == gen && cachedParent) return cachedParent;
+    if (cachedParent.Valid()) return cachedParent.Value();
 
     if (!registry) {
         Console::Alert("Transform::GetParent called but registry is null (not initialized?)");
         return nullptr;
     }
 
-    cachedParent = registry->Find<Transform>(parent_id);
-    if (!cachedParent) {
+    auto* parent = registry->Find<Transform>(parent_id);
+    if (!parent) {
         Console::Alert("Transform parent_id exists but is not a Transform");
         return nullptr;
     }
-    cachedParentGen = gen;
-    return cachedParent;
+    cachedParent.Update(parent);
+    return parent;
 }
 
 

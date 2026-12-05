@@ -6,6 +6,7 @@
 #include <string>
 #include "engine/serialization/Serializable.hpp"
 #include "engine/serialization/Registry.hpp"
+#include "engine/serialization/CachedObject.hpp"
 #include "engine/utils/EngineUtils.hpp"
 #include "engine/core/Scene.hpp"
 #include <iostream>
@@ -161,10 +162,7 @@ class GameObject : public RuntimeObject {
 
     // Runtime caches — never serialize, never copy. Rebuilt lazily when the
     // registry generation moves (or component_ids is mutated directly).
-    std::vector<Component*> resolvedComponents;
-    std::uint64_t resolvedComponentsGen = 0;
-    Transform* cachedTransform = nullptr;
-    std::uint64_t cachedTransformGen = 0;
-    std::vector<GameObject*> cachedChildObjects;
-    std::uint64_t cachedChildObjectsGen = 0;
+    CachedObject<std::vector<Component*>> componentsCache;
+    CachedObject<Transform*> cachedTransform;
+    CachedObject<std::vector<GameObject*>> childObjectsCache;
 };

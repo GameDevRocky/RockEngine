@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/components/Component.hpp"
 #include "engine/serialization/SerializableFactory.hpp"
+#include "engine/serialization/CachedObject.hpp"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -76,8 +77,6 @@ private:
 
     // Runtime caches — never serialize, never copy. Reparent/reorder bump the
     // registry generation (see SetParent/MoveChild), so these re-resolve then.
-    std::vector<Transform*> cachedChildren;
-    std::uint64_t cachedChildrenGen = 0;
-    Transform* cachedParent = nullptr;
-    std::uint64_t cachedParentGen = 0;
+    CachedObject<std::vector<Transform*>> childrenCache;
+    CachedObject<Transform*> cachedParent;
 };

@@ -12,22 +12,23 @@ void GameObject::Accept(IVisitor* v) {
 }
 
 const std::vector<Component*>& GameObject::ResolvedComponents() {
-    const std::uint64_t gen = Registry::Generation();
-    if (resolvedComponentsGen == gen) return resolvedComponents;
+    if (componentsCache.Valid()) return *componentsCache.Value();
 
-    resolvedComponents.clear();
-    resolvedComponents.reserve(component_ids.size());
     Registry* reg = registry ? registry : (container ? container->FindSystem<Registry>() : nullptr);
-    if (reg) {
-        for (const auto& id : component_ids) {
-            if (Component* comp = reg->Find<Component>(id))
-                resolvedComponents.push_back(comp);
-        }
-        // Only stamp once the registry exists; before that the cache is empty
-        // and must keep re-resolving until components are actually registered.
-        resolvedComponentsGen = gen;
+    if (!reg) {
+        // Leave the cache invalid so the next call retries registry resolution.
+        componentsCache = {};
+        return *componentsCache.Value();
     }
-    return resolvedComponents;
+
+    std::vector<Component*> resolvedComponents;
+    resolvedComponents.reserve(component_ids.size());
+    for (const auto& id : component_ids) {
+        if (Component* comp = reg->Find<Component>(id))
+            resolvedComponents.push_back(comp);
+    }
+    componentsCache.Update(std::move(resolvedComponents));
+    return *componentsCache.Value();
 }
 
 void GameObject::AddComponent(Component* comp) {
@@ -43,8 +44,9 @@ void GameObject::AddComponent(Component* comp) {
     comp->Attach(this->container);
     registry->Register(comp);            // bumps the registry generation
     component_ids.push_back(comp->GetID());
-    resolvedComponentsGen = 0;           // force the cache to re-resolve
-    cachedTransformGen = 0;
+    componentsCache = {};
+    cachedTransform = {};
+    childObjectsCache = {};
     comp->SetGameObject(this);
     comp->Init();
     comp->PostInit();
@@ -64,8 +66,9 @@ void GameObject::RemoveComponent(Component* comp) {
     const std::string compId = comp->GetID();
     auto it = std::find(component_ids.begin(), component_ids.end(), compId);
     if (it != component_ids.end()) component_ids.erase(it);
-    resolvedComponentsGen = 0;   // drop the removed component from the cache
-    cachedTransformGen = 0;
+    componentsCache = {};
+    cachedTransform = {};
+    childObjectsCache = {};
 
     // Deferred Shutdown()+delete via the registry — same path GameObject deletion
     // uses, so component-specific cleanup (physics bodies, etc.) still runs safely.
@@ -96,7 +99,9 @@ bool GameObject::MoveComponent(const std::string& componentId, std::size_t targe
     component_ids.insert(component_ids.begin() + static_cast<std::ptrdiff_t>(targetIndex),
                          movedId);
 
-    resolvedComponentsGen = 0;
+    componentsCache = {};
+    cachedTransform = {};
+    childObjectsCache = {};
     Notify(GameObject::COMPONENT_ORDER_CHANGED_EVENT, movedId);
     return true;
 }
@@ -166,11 +171,10 @@ Scene* GameObject::GetScene(){
 }
 
 Transform* GameObject::GetTransform(){
-    const std::uint64_t gen = Registry::Generation();
-    if (cachedTransformGen == gen && cachedTransform) return cachedTransform;
-    cachedTransform = GetComponent<Transform>();
-    if (cachedTransform) cachedTransformGen = gen; // only stamp once actually found
-    return cachedTransform;
+    if (cachedTransform.Valid()) return cachedTransform.Value();
+    auto* transform = GetComponent<Transform>();
+    if (transform) cachedTransform.Update(transform);
+    return transform;
 }
 
 std::vector<Component*> GameObject::GetAllComponents(){
@@ -180,21 +184,20 @@ std::vector<Component*> GameObject::GetAllComponents(){
 }
 
 const std::vector<GameObject*>& GameObject::ChildObjects() {
-    const std::uint64_t gen = Registry::Generation();
-    if (cachedChildObjectsGen == gen) return cachedChildObjects;
+    if (childObjectsCache.Valid()) return *childObjectsCache.Value();
 
-    cachedChildObjects.clear();
+    std::vector<GameObject*> childObjects;
     Transform* t = GetTransform();
     if (t) {
         const auto& children = t->GetChildren();
-        cachedChildObjects.reserve(children.size());
+        childObjects.reserve(children.size());
         for (Transform* child : children) {
             if (GameObject* go = child->GetGameObject())
-                cachedChildObjects.push_back(go);
+                childObjects.push_back(go);
         }
     }
-    cachedChildObjectsGen = gen;
-    return cachedChildObjects;
+    childObjectsCache.Update(std::move(childObjects));
+    return *childObjectsCache.Value();
 }
 
 void GameObject::Init(){

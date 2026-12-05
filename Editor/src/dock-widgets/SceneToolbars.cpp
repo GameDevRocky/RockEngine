@@ -332,28 +332,26 @@ static QToolBar* CreateDockToolbar(QWidget* parent, QOpenGLWidget* viewport, Gam
     fpsLayout->setContentsMargins(0, 0, 0, 0);
     fpsLayout->setSpacing(1);
     fpsLayout->addWidget(new SceneSectionHandle(fpsSection));
-    const auto idleText = QObject::tr("— FPS", "Viewport toolbar, no frames presented");
-    class FpsReadout final : public QLabel {
+    class NumericReadout final : public QLabel {
     public:
-        FpsReadout(const QString& text, const QString& settingsKey, QWidget* parent)
-            : QLabel(text, parent), m_settingsKey(settingsKey) {
-            QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
-            m_colorByRate = settings.value(m_settingsKey, false).toBool();
+        NumericReadout(const QString& format, int decimals, bool showDecimals, QWidget* parent)
+            : QLabel(parent), m_format(format), m_decimals(decimals), m_showDecimals(showDecimals) {
             setCursor(Qt::PointingHandCursor);
+            RefreshText();
         }
 
-        void SetRate(double rate) {
-            m_rate = rate;
-            RefreshColor();
+        void SetValue(double value, bool available = true) {
+            if (m_value == value && m_available == available) return;
+            m_value = value;
+            m_available = available;
+            RefreshText();
         }
 
     protected:
         void mouseReleaseEvent(QMouseEvent* event) override {
             if (event->button() == Qt::LeftButton && rect().contains(event->position().toPoint())) {
-                m_colorByRate = !m_colorByRate;
-                QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
-                settings.setValue(m_settingsKey, m_colorByRate);
-                RefreshColor();
+                m_showDecimals = !m_showDecimals;
+                RefreshText();
                 event->accept();
                 return;
             }
@@ -361,26 +359,26 @@ static QToolBar* CreateDockToolbar(QWidget* parent, QOpenGLWidget* viewport, Gam
         }
 
     private:
-        void RefreshColor() {
-            const QString style = !m_colorByRate || m_rate < 0.0 ? QString{}
-                : m_rate >= 50.0 ? QStringLiteral("color: #72d68a;")
-                : m_rate >= 30.0 ? QStringLiteral("color: #f0cf62;")
-                                 : QStringLiteral("color: #ff7777;");
-            if (styleSheet() != style) setStyleSheet(style);
+        void RefreshText() {
+            const auto value = m_available ? QString::number(m_value, 'f', m_showDecimals ? m_decimals : 0)
+                                           : QStringLiteral("—");
+            const auto formatted = m_format.arg(value);
+            if (text() != formatted) setText(formatted);
         }
 
-        const QString m_settingsKey;
-        bool m_colorByRate = false;
-        double m_rate = -1.0;
+        const QString m_format;
+        const int m_decimals;
+        bool m_showDecimals;
+        double m_value = 0.0;
+        bool m_available = false;
     };
-    const auto fpsSettingsKey = gameSection ? QStringLiteral("gameToolbar/fpsColorByRate")
-                                           : QStringLiteral("sceneToolbars/fpsColorByRate");
-    auto* fps = new FpsReadout(idleText, fpsSettingsKey, fpsSection);
+    const auto toggleHint = QObject::tr("Click to toggle decimal places.");
+    auto* fps = new NumericReadout(QObject::tr("%1 FPS"), 1, true, fpsSection);
     fpsLayout->addWidget(fps);
     fpsSection->setFixedHeight(kDockControlSize);
-    fps->setToolTip(QObject::tr("Viewport frames presented per second. Click to toggle FPS colors."));
+    fps->setToolTip(QObject::tr("Viewport frames presented per second.") + QLatin1Char(' ') + toggleHint);
     fps->setAlignment(Qt::AlignCenter);
-    fps->setFixedWidth(64);
+    fps->setMinimumWidth(64);
     auto* sampler = new QTimer(fps);
     QObject::connect(viewport, &QOpenGLWidget::frameSwapped, fps, [fps]() {
         if (fps->isVisible()) {
@@ -389,14 +387,17 @@ static QToolBar* CreateDockToolbar(QWidget* parent, QOpenGLWidget* viewport, Gam
     });
     QElapsedTimer elapsed;
     elapsed.start();
-    QObject::connect(sampler, &QTimer::timeout, fps, [fps, idleText, elapsed]() mutable {
+    QObject::connect(sampler, &QTimer::timeout, fps, [fps, elapsed]() mutable {
         const auto ms = elapsed.restart();
         const int frames = fps->property("pendingFrames").toInt();
         fps->setProperty("pendingFrames", 0);
         const double rate = frames > 0 && ms > 0 ? frames * 1000.0 / ms : -1.0;
-        const auto text = rate >= 0.0 ? QObject::tr("%1 FPS").arg(rate, 0, 'f', 1) : idleText;
-        if (fps->text() != text) fps->setText(text);
-        fps->SetRate(rate);
+        fps->SetValue(rate, rate >= 0.0);
+        const QString style = rate < 0.0 ? QString{}
+            : rate >= 50.0 ? QStringLiteral("color: #72d68a;")
+            : rate >= 30.0 ? QStringLiteral("color: #f0cf62;")
+                           : QStringLiteral("color: #ff7777;");
+        if (fps->styleSheet() != style) fps->setStyleSheet(style);
     });
     sampler->start(500);
 
@@ -438,23 +439,20 @@ static QToolBar* CreateDockToolbar(QWidget* parent, QOpenGLWidget* viewport, Gam
             QSettings settings(QStringLiteral("Rocklyn"), QStringLiteral("RockEngineEditor"));
             settings.setValue(collapsedKey, collapsed);
         });
-        const auto addReadout = [&](const QString& tooltip) {
-            auto* label = new QLabel(contents);
-            label->setToolTip(tooltip);
+        const auto addReadout = [&](const QString& format, const QString& tooltip, int decimals, bool showDecimals) {
+            auto* label = new NumericReadout(format, decimals, showDecimals, contents);
+            label->setToolTip(tooltip + QLatin1Char(' ') + toggleHint);
             readouts->addWidget(label);
             return label;
         };
-        auto* width = addReadout(QObject::tr("Viewport width in framebuffer pixels"));
-        auto* height = addReadout(QObject::tr("Viewport height in framebuffer pixels"));
-        auto* cameraX = addReadout(QObject::tr("Rendering camera X position in world units"));
-        auto* cameraY = addReadout(QObject::tr("Rendering camera Y position in world units"));
+        auto* width = addReadout(QStringLiteral("W %1"), QObject::tr("Viewport width in framebuffer pixels."), 1, false);
+        auto* height = addReadout(QStringLiteral("H %1"), QObject::tr("Viewport height in framebuffer pixels."), 1, false);
+        auto* cameraX = addReadout(QStringLiteral("CX %1"), QObject::tr("Rendering camera X position in world units."), 2, true);
+        auto* cameraY = addReadout(QStringLiteral("CY %1"), QObject::tr("Rendering camera Y position in world units."), 2, true);
         const auto refresh = [scene, game, width, height, cameraX, cameraY] {
-            const auto update = [](QLabel* label, const QString& text) {
-                if (label->text() != text) label->setText(text);
-            };
             const auto size = game ? game->FramebufferSize() : scene->FramebufferSize();
-            update(width, QStringLiteral("W %1").arg(size.width()));
-            update(height, QStringLiteral("H %1").arg(size.height()));
+            width->SetValue(size.width());
+            height->SetValue(size.height());
             glm::vec2 position{};
             bool available = false;
             if (game) {
@@ -465,11 +463,8 @@ static QToolBar* CreateDockToolbar(QWidget* parent, QOpenGLWidget* viewport, Gam
             } else {
                 available = scene->TryGetCameraWorldPosition(position);
             }
-            const auto coordinate = [available](float value) {
-                return available ? QString::number(value, 'f', 2) : QStringLiteral("—");
-            };
-            update(cameraX, QStringLiteral("CX %1").arg(coordinate(position.x)));
-            update(cameraY, QStringLiteral("CY %1").arg(coordinate(position.y)));
+            cameraX->SetValue(position.x, available);
+            cameraY->SetValue(position.y, available);
         };
         QObject::connect(viewport, &QOpenGLWidget::frameSwapped, dimensions, refresh);
         QObject::connect(viewport, &QOpenGLWidget::resized, dimensions, refresh);

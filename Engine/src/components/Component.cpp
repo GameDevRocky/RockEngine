@@ -20,7 +20,10 @@ void Component::Deserialize(const YAML::Node& node){
     // an absent `gameobject` leaves the id empty, which GetGameObject already treats as
     // "not attached".
     if (node["gameobject"])
+    {
         gameobject_id = node["gameobject"].as<std::string>();
+        cachedGameObject = {};
+    }
     if (node["enabled"])
         enabled = node["enabled"].as<bool>(true);
 }
@@ -30,19 +33,19 @@ void Component::SetGameObject(GameObject* obj){
         std::cout << "Unable to set " << this->GetTypeName() << " Component to GameObject" << std::endl;
         return;
     }
+    if (gameobject_id != obj->GetID()) cachedGameObject = {};
     this->gameobject_id = obj->GetID();
     Notify();
 }
 
 GameObject* Component::GetGameObject(){
     if (gameobject_id.empty()) return nullptr;
-    const std::uint64_t gen = Registry::Generation();
-    if (cachedGameObjectGen == gen && cachedGameObject) return cachedGameObject;
-    Registry* registry = container->FindSystem<Registry>();
+    if (cachedGameObject.Valid()) return cachedGameObject.Value();
+    Registry* registry = container ? container->FindSystem<Registry>() : nullptr;
     if (!registry) return nullptr;
-    cachedGameObject = registry->Find<GameObject>(gameobject_id);
-    if (cachedGameObject) cachedGameObjectGen = gen; // stamp only on success
-    return cachedGameObject;
+    auto* obj = registry->Find<GameObject>(gameobject_id);
+    if (obj) cachedGameObject.Update(obj);
+    return obj;
 }
 
 void Component::SetEnabled(bool e) {

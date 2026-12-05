@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include "yaml-cpp/yaml.h"
 #include "engine/serialization/Serializable.hpp"
+#include "engine/serialization/CachedObject.hpp"
 #include "engine/core/RuntimeObject.hpp"
 
 class GameObject;
@@ -121,10 +122,6 @@ private:
     // root, which is assumed to be gameobjects[0].
     GameObject* InstantiateSubtree(const YAML::Node& gameobjects, const YAML::Node& components);
 
-    // The registry this scene resolves ids against: the cached one once Init() has
-    // run, otherwise the container's (the scene resolves ids before Init in a few
-    // paths). Null only before Attach().
-    Registry* ResolveRegistry();
     GameObject* FindObject(const std::string& id);
 
     // Run `fn` over a snapshot of every root subtree, top-down, re-resolving root
@@ -139,8 +136,6 @@ private:
 
     // Runtime caches — never serialize, never copy. Rebuilt when the registry
     // generation moves (object add/remove and the id-list mutators all bump it).
-    std::vector<GameObject*> cachedRoots;
-    std::uint64_t cachedRootsGen = 0;
-    std::vector<GameObject*> cachedAll;
-    std::uint64_t cachedAllGen = 0;
+    CachedObject<std::vector<GameObject*>> rootsCache;
+    CachedObject<std::vector<GameObject*>> allObjectsCache;
 };

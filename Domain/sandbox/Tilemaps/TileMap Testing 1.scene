@@ -398,7 +398,7 @@ components:
     type: Transform
     gameobject: 54bb8b21d8508c8c7f05cb52a5642192
     localPosition: [7.6293945e-06, 18.746948]
-    localRotation: -5.821398e-07
+    localRotation: -6.403538e-07
     localScale: [0.45831648, 0.4397718]
     parent_id: 1de8c26b6a54ebc62cde50fa554c7bfb
   - id: e9aedcf3b8b2e9be7e17bb324eb2973c
@@ -414,7 +414,7 @@ components:
     maxWidth: 0
     hAlign: 1
     vAlign: 1
-    color: [0.7411765, 0.8392157, 1, 1]
+    color: [0.76420236, 1, 0.7539025, 1]
     weight: 0.25
     outlineColor: [0, 0, 0, 1]
     outlineWidth: 0
@@ -449,7 +449,7 @@ components:
     enabled: true
     type: Transform
     gameobject: cc22fdc5a35e78bac096e4e620b049c3
-    localPosition: [0, -7.6293945e-05]
+    localPosition: [0, -9.1552734e-05]
     localRotation: -0.51964533
     localScale: [1.442253, 1.442253]
     parent_id: 1de8c26b6a54ebc62cde50fa554c7bfb
@@ -470,7 +470,7 @@ components:
     enabled: true
     type: Transform
     gameobject: 61eb0587b0fbb964899ac16f115b6f60
-    localPosition: [0, -7.6293945e-05]
+    localPosition: [0, -9.1552734e-05]
     localRotation: -0.51964533
     localScale: [1.442253, 1.442253]
     parent_id: 1de8c26b6a54ebc62cde50fa554c7bfb
@@ -512,7 +512,7 @@ components:
     enabled: true
     type: Transform
     gameobject: b66e62a58bf18b0fbfa9f6891256194b
-    localPosition: [372.2562, 98.79208]
+    localPosition: [372.25623, 98.79199]
     localRotation: 0
     localScale: [32, 32]
     parent_id: c557d15402229f902111d454d6003197
@@ -551,7 +551,7 @@ components:
     enabled: true
     type: Transform
     gameobject: 13df83745f74c7cbb6a6e5051a2d852b
-    localPosition: [372.2562, 98.79208]
+    localPosition: [372.25623, 98.79199]
     localRotation: 0
     localScale: [32, 32]
     parent_id: c557d15402229f902111d454d6003197
