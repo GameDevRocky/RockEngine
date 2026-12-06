@@ -14,6 +14,7 @@
 #include <QToolButton>
 #include <QStringList>
 #include <QMenu>
+#include <QAction>
 #include <QTimer>
 #include <QDropEvent>
 #include <QMimeData>
@@ -248,7 +249,8 @@ public:
                 EngineUtils::GetAssetPath("Domain/lib/assets/icons/plus_icon.png"))));
             addButton->setContentsMargins(0,0,0,0);
             addButton->setToolTip("Add");
-            QObject::connect(addButton, &QPushButton::clicked, [this]() { appendElement(); });
+            QObject::connect(addButton, &QPushButton::clicked,
+                             [this, addButton]() { requestAppend(addButton); });
             m_addButton = addButton;
             headerLayout->addWidget(addButton);
         }
@@ -280,7 +282,7 @@ public:
             appendButton->setIcon(ListFooterIcon(true));
             appendButton->setToolTip("Append item");
             QObject::connect(appendButton, &QPushButton::clicked,
-                             [this]() { appendElement(); });
+                             [this, appendButton]() { requestAppend(appendButton); });
             m_appendButton = appendButton;
             footerLayout->addWidget(appendButton);
 
@@ -342,6 +344,14 @@ public:
         if (!m_appendButton.isNull()) m_appendButton->setVisible(enabled);
     }
 
+    // When configured, both add buttons offer these starting values instead of T{}.
+    void SetAppendChoices(std::vector<std::pair<QString, T>> choices) {
+        m_appendChoices = std::move(choices);
+    }
+
+    // Call before SetValue. This only affects row buttons, not the footer minus.
+    void SetShowRowRemoveButtons(bool show) { m_showRowRemoveButtons = show; }
+
     // Accept dragged payloads. `decode` turns one into elements, and returning none
     // declines the drag. A run of elements dropped on a row is inserted at that row;
     // anything else appends. Configure before SetValue.
@@ -364,8 +374,25 @@ public:
     }
 
 private:
-    void appendElement() {
-        m_data.push_back(T{});
+    void requestAppend(QWidget* anchor) {
+        if (m_appendChoices.empty()) {
+            appendElement(T{});
+            return;
+        }
+
+        auto* menu = new QMenu(anchor);
+        menu->setObjectName("ListAppendMenu");
+        QObject::connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+        for (const auto& choice : m_appendChoices) {
+            auto* action = menu->addAction(choice.first);
+            QObject::connect(action, &QAction::triggered, m_container,
+                             [this, value = choice.second]() { appendElement(value); });
+        }
+        menu->popup(anchor->mapToGlobal(QPoint(0, anchor->height())));
+    }
+
+    void appendElement(const T& value) {
+        m_data.push_back(value);
         updateCount();
         appendNewRows();
         emitChanged();
@@ -522,10 +549,7 @@ private:
             rl->addWidget(index);
         }
 
-            // Read-only lists drop the grip and the remove button (the +Add
-            // button is likewise omitted from the header) — that's all read-only
-            // changes.
-            if (!m_readOnly) {
+            if (!m_readOnly && m_showRowRemoveButtons) {
                 auto* removeBtn = ListRow::MakeRemoveButton(compactRow);
                 QObject::connect(removeBtn, &QPushButton::clicked, [this, rowGuard]() {
                     // Delete after the button's click handler returns. Resolve
@@ -616,6 +640,8 @@ private:
     std::function<PropertyWidget<T>*()> m_childFactory;
     bool m_reorderable = true;
     bool showRightIndices = false;
+    bool m_showRowRemoveButtons = true;
+    std::vector<std::pair<QString, T>> m_appendChoices;
     QPointer<QPushButton> m_addButton;
     QPointer<QPushButton> m_appendButton;
     std::function<std::vector<T>(const QMimeData*)> m_dropDecoder;

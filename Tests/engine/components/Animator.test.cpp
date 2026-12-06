@@ -65,6 +65,31 @@ TEST_F(AnimatorTest, EditingGraphMaintainsReferencesAndRejectsInvalidRenames) {
     EXPECT_EQ(animator.FindTransition(transitionId), nullptr);
 }
 
+TEST_F(AnimatorTest, ParameterReorderPreservesValuesAndTransitionReferences) {
+    Animator animator;
+    animator.AddState("Idle");
+    animator.AddState("Run");
+    animator.AddParameter("speed", AnimatorParameter::Type::Float)->defaultValue = 1.5f;
+    animator.AddParameter("ready", AnimatorParameter::Type::Bool);
+    animator.SetFloat("speed", 3.0f);
+    animator.SetBool("ready", true);
+    auto* transition = animator.AddTransition("Idle", "Run");
+    transition->conditions.push_back({"speed", AnimatorCondition::Mode::Greater, 2.0f});
+
+    EXPECT_FALSE(animator.ReorderParameters({"ready"}));
+    EXPECT_FALSE(animator.ReorderParameters({"ready", "ready"}));
+    EXPECT_FALSE(animator.ReorderParameters({"ready", "missing"}));
+    EXPECT_EQ(animator.GetParameters().front().name, "speed");
+
+    ASSERT_TRUE(animator.ReorderParameters({"ready", "speed"}));
+    EXPECT_EQ(animator.GetParameters().front().name, "ready");
+    EXPECT_EQ(animator.GetParameters().front().type, AnimatorParameter::Type::Bool);
+    EXPECT_FLOAT_EQ(animator.GetParameters().back().defaultValue, 1.5f);
+    EXPECT_FLOAT_EQ(animator.GetFloat("speed"), 3.0f);
+    EXPECT_TRUE(animator.GetBool("ready"));
+    EXPECT_EQ(transition->conditions.front().parameter, "speed");
+}
+
 TEST_F(AnimatorTest, FrameEditingPreservesOrderAndIgnoresInvalidIndices) {
     Animator animator;
     animator.AddState("Idle");

@@ -55,19 +55,12 @@ void SceneManager::Start(){
 }
 
 void SceneManager::Update() {
-    // Frozen while paused: return before touching the accumulator so no time
-    // debt builds up. Rendering (Qt paintGL) and TimeManager keep running.
     if (container->IsPaused()) return;
 
     const float fixedDeltaTime = timeManager->FixedDeltaTime();
     const float frameTime = timeManager->DeltaTime();
 
     accumulator += frameTime;
-
-    // Clamp the time debt (Unity's maximumDeltaTime): a slow frame otherwise
-    // queues more substeps, making the next frame slower — a death spiral
-    // (observed: 43 substeps in one frame at 200 objects). Under overload the
-    // simulation runs briefly in slow-motion instead of compounding.
     constexpr int kMaxSubstepsPerFrame = 4;
     const float maxDebt = kMaxSubstepsPerFrame * fixedDeltaTime;
     if (accumulator > maxDebt) accumulator = maxDebt;
@@ -105,8 +98,6 @@ void SceneManager::Update() {
 }
 
 void SceneManager::StepFrame() {
-    // Exactly one fixed step (FixedUpdate + physics), then one variable update.
-    // The accumulator is intentionally left untouched so resuming stays clean.
     for (auto& scene_id : scene_ids) {
         Scene* scene = registry->Find<Scene>(scene_id);
         if (!scene) continue;
@@ -149,10 +140,11 @@ void SceneManager::LoadScene(const std::string& file_path){
     desc.title = "Loading scene: " + sceneName;
     desc.cancellable = true;
 
-    desc.worker = [parsed, finalPath](JobProgressSink& sink) {
+    desc.worker = [this, parsed, finalPath](JobProgressSink& sink) {
         if (sink.IsCancellationRequested()) return;
         sink.Report(-1.0f, "Reading " + std::filesystem::path(finalPath).filename().string());
         *parsed = YAML::LoadFile(finalPath);
+        return;
     };
 
     desc.mainStep = [this, parsed, finalPath](JobProgressSink& sink) -> bool {
@@ -230,10 +222,6 @@ void SceneManager::RemoveScene(const std::string& scene_id) {
     if(!scene) return;
 
     const std::string sceneName = scene->GetName().empty() ? scene_id : scene->GetName();
-
-    // Graph teardown and its synchronous notifications run as one main-thread
-    // step. Interleaving frames with the shutdown cascade could expose stale
-    // Observable handles to the editor.
     JobDesc desc;
     desc.title = "Unloading scene: " + sceneName;
     desc.cancellable = true; // Only before teardown starts.

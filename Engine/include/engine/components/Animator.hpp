@@ -57,6 +57,8 @@ class Animator : public Component{
     AnimatorParameter*  AddParameter(const std::string& name, AnimatorParameter::Type type);
     void                RemoveParameter(const std::string& name);
     void                RenameParameter(const std::string& oldName, const std::string& newName);
+    // Accept only a permutation of the existing names; leave the parameters intact otherwise.
+    bool                ReorderParameters(const std::vector<std::string>& names);
     AnimatorParameter*  FindParameter(const std::string& name);
 
     void SetDefaultState(const std::string& name);

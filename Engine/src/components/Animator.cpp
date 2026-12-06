@@ -313,6 +313,28 @@ void Animator::RenameParameter(const std::string& oldName, const std::string& ne
     Notify(PARAMETERS_CHANGED_EVENT);
 }
 
+bool Animator::ReorderParameters(const std::vector<std::string>& names){
+    if (names.size() != parameters.size()) return false;
+
+    std::vector<AnimatorParameter> reordered;
+    reordered.reserve(parameters.size());
+    std::vector<bool> seen(parameters.size(), false);
+    for (const auto& name : names) {
+        const auto it = std::find_if(parameters.begin(), parameters.end(),
+            [&name](const AnimatorParameter& p) { return p.name == name; });
+        if (it == parameters.end()) return false;
+        const auto index = static_cast<std::size_t>(it - parameters.begin());
+        if (seen[index]) return false;
+        seen[index] = true;
+        reordered.push_back(*it);
+    }
+    if (reordered != parameters) {
+        parameters.swap(reordered);
+        Notify(PARAMETERS_CHANGED_EVENT);
+    }
+    return true;
+}
+
 void Animator::SetDefaultState(const std::string& name){
     if (!FindState(name)) return;
     defaultState = name;

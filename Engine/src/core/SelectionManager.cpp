@@ -28,18 +28,12 @@ void SelectionManager::Shutdown()
         AssetManager::Get().Unsubscribe(m_assetRemovedSub);
         m_assetRemovedSub = -1;
     }
-    // Deliberately not unsubscribing: during container teardown the objects these
-    // ids refer to may already be gone.
     m_shutdownSubs.clear();
     m_selectedIds.clear();
 }
 
 SelectionManager* SelectionManager::Copy()
 {
-    // Deliberately empty, matching Copy(Container*) — which is the only overload
-    // Container::Copy ever calls, so this one was unreachable. It used to copy
-    // `subscribers`, which would have handed the runtime manager the editor's Qt
-    // handlers and driven editor widgets against runtime ids.
     return new SelectionManager();
 }
 
@@ -73,7 +67,6 @@ void SelectionManager::ClearShutdownSubs()
 
 void SelectionManager::SetSelection(std::vector<std::string> ids)
 {
-    // Drop empty, unresolvable and duplicate ids, preserving order.
     std::vector<std::string> next;
     next.reserve(ids.size());
     for (auto& id : ids) {
@@ -81,12 +74,6 @@ void SelectionManager::SetSelection(std::vector<std::string> ids)
         if (std::find(next.begin(), next.end(), id) != next.end()) continue;
         next.push_back(std::move(id));
     }
-
-    // Compare the whole vector, never just the primary: going {A,B,C} -> {A,C}
-    // removes a non-primary entry and leaves the primary at C, so a primary-only
-    // check would suppress a real change. This also means an unresolvable id now
-    // clears the selection *and notifies*, where the old code cleared silently and
-    // left every listener showing a stale object.
     if (next == m_selectedIds) return;
 
     ClearShutdownSubs();
@@ -94,20 +81,10 @@ void SelectionManager::SetSelection(std::vector<std::string> ids)
 
     for (const std::string& id : m_selectedIds) {
         if (!registry) break;
-        // Any RuntimeObject, not just GameObjects: a selected Scene has to drop out
-        // when it is unloaded too, or the inspector keeps editing a freed Scene*.
         auto* obj = registry->Find<RuntimeObject>(id);
-        if (!obj) continue;   // assets have no shutdown event
+        if (!obj) continue;   
 
         m_shutdownSubs[id] = obj->Subscribe([this, id](std::any) {
-            // `this`, not Engine::Get()->GetActiveContainer(): during play mode an
-            // editor object's destruction would otherwise deselect on the RUNTIME
-            // manager. And RemoveFromSelection, not a full clear — destroying one of
-            // N selected objects should drop that one.
-            //
-            // Erase first: this handler is one-shot (returns false), so Observable
-            // unsubscribes it itself and ClearShutdownSubs must not then call
-            // Unsubscribe with a stale id on an object mid-teardown.
             m_shutdownSubs.erase(id);
             RemoveFromSelection(id);
             return false;
@@ -133,7 +110,7 @@ void SelectionManager::AddToSelection(const std::string& objectId)
 {
     if (IsSelected(objectId)) return;
     std::vector<std::string> next = m_selectedIds;
-    next.push_back(objectId);        // appended, so it becomes the primary
+    next.push_back(objectId);       
     SetSelection(std::move(next));
 }
 
@@ -183,7 +160,6 @@ Serializable* SelectionManager::GetSerializable(const std::string& id) const
 {
     if (id.empty()) return nullptr;
 
-    // Runtime objects (GameObjects, Components) first, then assets.
     if (auto* reg = container ? container->FindSystem<Registry>() : nullptr) {
         if (auto* obj = reg->Find<Serializable>(id)) return obj;
     }

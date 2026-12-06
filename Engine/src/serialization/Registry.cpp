@@ -48,31 +48,19 @@ void Registry::FlushPendingShutdowns() {
     std::vector<RuntimeObject*> toProcess;
     std::swap(toProcess, pendingShutdowns);
     for (auto* obj : toProcess) {
-        // Undo can restore the same ID before this old instance reaches the flush.
         if (Find<RuntimeObject>(obj->GetID()) != obj) continue;
         obj->Shutdown();
-        // obj itself is now in pendingDeletes (from its SHUTDOWN_EVENT); remove it
-        // so we can delete it inline rather than double-freeing in the drain below.
         auto it = std::find(pendingDeletes.begin(), pendingDeletes.end(), obj);
         if (it != pendingDeletes.end()) pendingDeletes.erase(it);
         delete obj;
     }
-
-    // A Shutdown() above can call Destroy() on a *different* object (e.g. a
-    // component detached as a side effect of the bottom-up cascade). That queues
-    // it in pendingShutdowns for the next flush, but its SHUTDOWN_EVENT already
-    // put it in pendingDeletes — so the drain below frees it and the next flush
-    // would dereference freed memory. Drop those stale entries first.
     pendingShutdowns.erase(
         std::remove_if(pendingShutdowns.begin(), pendingShutdowns.end(),
             [this](RuntimeObject* queued) {
                 return std::find(pendingDeletes.begin(), pendingDeletes.end(), queued)
-                       != pendingDeletes.end();
+                    != pendingDeletes.end();
             }),
         pendingShutdowns.end());
-
-    // Delete components (and any other children) that were shut down as a
-    // side-effect of the above GameObject::Shutdown() bottom-up recursion.
     for (auto* obj : pendingDeletes)
         delete obj;
     pendingDeletes.clear();
@@ -80,13 +68,9 @@ void Registry::FlushPendingShutdowns() {
 }
 
 void Registry::Shutdown(){
-    // Drain any components awaiting deletion from a prior flush.
     for (auto* obj : pendingDeletes)
         delete obj;
     pendingDeletes.clear();
-
-    // Snapshot and clear first so the SHUTDOWN_EVENT lambda is a no-op
-    // (avoids erase-during-iteration and double-delete).
     auto objects = runtimeObjects;
     runtimeObjects.clear();
     BumpGeneration();

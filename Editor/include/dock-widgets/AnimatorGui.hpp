@@ -24,9 +24,9 @@ class AnimatorGui : public QWidget {
 
 public:
     static AnimatorGui* Get() {
-        static AnimatorGui* instance = nullptr;
+        static QPointer<AnimatorGui> instance;
         if (!instance) instance = new AnimatorGui(nullptr);
-        return instance;
+        return instance.data();
     }
     void Init();
 
