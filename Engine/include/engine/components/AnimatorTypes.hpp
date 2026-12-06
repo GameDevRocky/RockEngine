@@ -20,6 +20,13 @@ struct AnimatorParameter {
     float value = 0.0f;          // runtime current value
     float defaultValue = 0.0f;
 
+    // The editor's list widget diffs elements to decide which rows to refresh.
+    // Authored fields only: `value` is runtime state and never an authored change.
+    bool operator==(const AnimatorParameter& o) const {
+        return name == o.name && type == o.type && defaultValue == o.defaultValue;
+    }
+    bool operator!=(const AnimatorParameter& o) const { return !(*this == o); }
+
     YAML::Node Serialize() const {
         YAML::Node n;
         n["name"] = name;
@@ -43,6 +50,11 @@ struct AnimatorCondition {
     std::string parameter;
     Mode  mode = Mode::Greater;
     float threshold = 0.0f;
+
+    bool operator==(const AnimatorCondition& o) const {
+        return parameter == o.parameter && mode == o.mode && threshold == o.threshold;
+    }
+    bool operator!=(const AnimatorCondition& o) const { return !(*this == o); }
 
     YAML::Node Serialize() const {
         YAML::Node n;

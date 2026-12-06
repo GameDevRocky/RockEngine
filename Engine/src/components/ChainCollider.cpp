@@ -312,7 +312,8 @@ void ChainCollider::CreateShape() {
     definition.materials = &material;
     definition.materialCount = 1;
     definition.isLoop = isLoop;
-    definition.filter = GetEnabled() ? filter : b2Filter{};
+    definition.filter = ResolveCollisionFilter();
+    QueueCollisionFilterUpdate();
     chainId = b2CreateChain(rigidBody->GetBodyId(), &definition);
     if (b2Chain_IsValid(chainId)) {
         std::vector<b2ShapeId> segments(static_cast<std::size_t>(b2Chain_GetSegmentCount(chainId)));
@@ -420,22 +421,26 @@ bool ChainCollider::GenerateFromSprite(float threshold) {
     return false;
 }
 
+std::vector<b2ShapeId> ChainCollider::GetCollisionShapes() const {
+    if (!b2Chain_IsValid(chainId)) return {};
+    std::vector<b2ShapeId> segments(static_cast<std::size_t>(b2Chain_GetSegmentCount(chainId)));
+    const int count = b2Chain_GetSegments(chainId, segments.data(), static_cast<int>(segments.size()));
+    segments.resize(static_cast<std::size_t>(count));
+    return segments;
+}
+
+void ChainCollider::ApplyShapeFilter(b2Filter value) {
+    for (const auto segment : GetCollisionShapes()) b2Shape_SetFilter(segment, value);
+}
+
 void ChainCollider::OnEnabled() {
     if (!b2Chain_IsValid(chainId)) CreateShape();
-    if (b2Chain_IsValid(chainId)) {
-        std::vector<b2ShapeId> segments(static_cast<std::size_t>(b2Chain_GetSegmentCount(chainId)));
-        b2Chain_GetSegments(chainId, segments.data(), static_cast<int>(segments.size()));
-        for (b2ShapeId segment : segments) b2Shape_SetFilter(segment, filter);
-    }
+    else ApplyShapeFilter(ResolveCollisionFilter());
     Component::OnEnabled();
 }
 
 void ChainCollider::OnDisabled() {
-    if (b2Chain_IsValid(chainId)) {
-        std::vector<b2ShapeId> segments(static_cast<std::size_t>(b2Chain_GetSegmentCount(chainId)));
-        b2Chain_GetSegments(chainId, segments.data(), static_cast<int>(segments.size()));
-        for (b2ShapeId segment : segments) b2Shape_SetFilter(segment, b2Filter{});
-    }
+    ApplyShapeFilter(b2Filter{});
     Component::OnDisabled();
 }
 
@@ -471,7 +476,7 @@ ChainCollider* ChainCollider::Copy() {
     copy->enabled = enabled;
     copy->gameobject_id = gameobject_id;
     copy->center = center;
-    copy->filter = filter;
+    CopyCollisionSettingsTo(*copy);
     copy->isSensor = isSensor;
     copy->density = density;
     copy->friction = friction;

@@ -29,6 +29,9 @@ through FolderView so paired files and known project references move together.
 The Python API wraps the embedded `rock_engine` C++ module. Each Python handler is a thin
 proxy holding an object id and forwarding to the C++ binding.
 
+- Colliders expose `collision_layer`, `include_layers`, `exclude_layers`, and `layer_override_priority`.
+  `collision_layers` maps stable IDs to display names. Empty override lists leave the default
+  all-layers behavior unchanged. These properties address the collider component, not its owner.
 - Native component proxy classes use `__slots__`: `Component` owns the object/component IDs,
   and each native subclass declares `__slots__ = ()` so it cannot acquire detached Python-only
   state. `ScriptableComponent` intentionally remains dynamic because user scripts define fields.

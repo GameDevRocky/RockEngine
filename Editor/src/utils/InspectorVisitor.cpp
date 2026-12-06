@@ -38,9 +38,14 @@
 #include "engine/tilemap/TileSet.hpp"
 #include "utils/TileSetInspectorWidget.hpp"
 #include <QComboBox>
+#include <QKeyEvent>
+#include <QListView>
+#include <QMouseEvent>
+#include <QStyleOptionComboBox>
+#include <QStylePainter>
+#include <QStyledItemDelegate>
 #include <QSpinBox>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QPointer>
 #include <QSignalBlocker>
 #include <QStringList>
@@ -49,6 +54,7 @@
 #include "engine/audio/AudioClip.hpp"
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/core/LayerManager.hpp"
+#include "engine/core/PhysicsLayerManager.hpp"
 #include "engine/core/TagManager.hpp"
 #include "engine/rendering/core/Sprite.hpp"
 #include "engine/rendering/core/Material.hpp"
@@ -432,7 +438,224 @@ void InspectorVisitor::Visit(Font* font){
         font->ATLAS_REBUILT_EVENT, PropDesc().Tag(Tags::STRING).ReadOnly());
 }
 
+namespace {
+class LayerChecklistComboBox final : public QComboBox {
+public:
+    LayerChecklistComboBox() {
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setView(new QListView(this));
+        setItemDelegate(new QStyledItemDelegate(view()));
+        addItem(tr("Nothing"));
+        addItem(tr("Everything"));
+        connect(this, &QComboBox::activated, this, [this](int row) { ToggleRow(row); });
+    }
+
+    void SetSelection(const std::vector<std::string>& ids) {
+        int selected = 0;
+        QString lastName;
+        for (int row = FirstLayer; row < count(); ++row) {
+            const auto id = itemData(row).toString().toStdString();
+            const bool checked = std::find(ids.begin(), ids.end(), id) != ids.end();
+            SetChecked(row, checked);
+            if (checked) {
+                ++selected;
+                lastName = itemText(row);
+            }
+        }
+        const bool all = selected > 0 && selected == count() - FirstLayer;
+        SetChecked(Nothing, selected == 0);
+        SetChecked(Everything, all);
+        m_summary = selected == 0 ? itemText(Nothing) : all ? itemText(Everything)
+            : selected == 1 ? lastName : tr("%1 selected").arg(selected);
+        setAccessibleDescription(m_summary);
+        update();
+    }
+
+    std::function<void(std::vector<std::string>)> onSelectionChanged;
+
+protected:
+    void showPopup() override {
+        m_pressedRow = -1;
+        QComboBox::showPopup();
+        // Intercept row clicks before the combo's own filter closes its popup.
+        view()->installEventFilter(this);
+        view()->viewport()->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        const auto type = event->type();
+        if (watched == view()->viewport() && (type == QEvent::MouseButtonPress ||
+                type == QEvent::MouseButtonRelease || type == QEvent::MouseButtonDblClick)) {
+            const auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                const auto index = view()->indexAt(mouse->position().toPoint());
+                if (type == QEvent::MouseButtonRelease) {
+                    const bool clicked = index.isValid() && index.row() == m_pressedRow;
+                    m_pressedRow = -1;
+                    if (clicked) ToggleRow(index.row());
+                    if (index.isValid()) return true;
+                } else if (index.isValid()) {
+                    m_pressedRow = index.row();
+                    view()->setCurrentIndex(index);
+                    return true;
+                }
+            }
+        }
+        if (watched == view() && event->type() == QEvent::KeyPress) {
+            const auto* key = static_cast<QKeyEvent*>(event);
+            if (key->key() == Qt::Key_Space || key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+                if (!key->isAutoRepeat()) ToggleRow(view()->currentIndex().row());
+                return true;
+            }
+        }
+        return QComboBox::eventFilter(watched, event);
+    }
+
+    void keyPressEvent(QKeyEvent* event) override {
+        switch (event->key()) {
+        case Qt::Key_Up: case Qt::Key_Down: case Qt::Key_Space:
+        case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_F4:
+            showPopup();
+            event->accept();
+            return;
+        default:
+            // Combo-box type-ahead would activate a row without opening the checklist.
+            event->ignore();
+        }
+    }
+
+    void wheelEvent(QWheelEvent* event) override { event->ignore(); }
+
+    void paintEvent(QPaintEvent*) override {
+        QStylePainter painter(this);
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        option.currentText = m_summary;
+        painter.drawComplexControl(QStyle::CC_ComboBox, option);
+        painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+    }
+
+private:
+    enum { Nothing, Everything, FirstLayer };
+
+    void SetChecked(int row, bool checked) {
+        setItemData(row, static_cast<int>(checked ? Qt::Checked : Qt::Unchecked), Qt::CheckStateRole);
+    }
+
+    void ToggleRow(int row) {
+        if (row < Nothing || row >= count() || !onSelectionChanged) return;
+        std::vector<std::string> ids;
+        if (row != Nothing) {
+            for (int layer = FirstLayer; layer < count(); ++layer) {
+                const bool wasChecked = itemData(layer, Qt::CheckStateRole).toInt() == Qt::Checked;
+                if (row == Everything || (layer == row ? !wasChecked : wasChecked))
+                    ids.push_back(itemData(layer).toString().toStdString());
+            }
+        }
+        onSelectionChanged(std::move(ids));
+    }
+
+    QString m_summary;
+    int m_pressedRow = -1;
+};
+}
+
 void InspectorVisitor::Visit(Collider* collider){
+    auto* container = collider->GetContainer();
+    const auto* catalog = container ? container->FindSystem<PhysicsLayerManager>() : nullptr;
+    if (catalog) {
+        auto* layerMenu = new QComboBox();
+        layerMenu->setObjectName("ColliderCollisionLayer");
+        layerMenu->setAccessibleName(QObject::tr("Collision Layer"));
+        layerMenu->setPlaceholderText(QObject::tr("Missing layer (using Default)"));
+        layerMenu->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        auto* includeMenu = new LayerChecklistComboBox();
+        includeMenu->setObjectName("ColliderIncludeLayers");
+        includeMenu->setAccessibleName(QObject::tr("Include Layers"));
+        includeMenu->setToolTip(QObject::tr("Layers this collider explicitly allows. Nothing clears the include list."));
+        auto* excludeMenu = new LayerChecklistComboBox();
+        excludeMenu->setObjectName("ColliderExcludeLayers");
+        excludeMenu->setAccessibleName(QObject::tr("Exclude Layers"));
+        excludeMenu->setToolTip(QObject::tr("Layers this collider explicitly blocks. Nothing clears the exclude list."));
+        auto* priority = new QSpinBox();
+        priority->setObjectName("ColliderOverridePriority");
+        priority->setRange(INT_MIN, INT_MAX);
+        priority->setKeyboardTracking(false);
+        priority->setToolTip(QObject::tr("Higher priority wins a conflict; Exclude wins a tie."));
+
+        for (const auto& layer : catalog->GetConfig().layers) {
+            const auto name = QString::fromStdString(layer.name);
+            const auto id = QString::fromStdString(layer.id);
+            layerMenu->addItem(name, id);
+            includeMenu->addItem(name, id);
+            excludeMenu->addItem(name, id);
+        }
+        const auto refresh = [collider, layer = QPointer<QComboBox>(layerMenu),
+                              include = QPointer<LayerChecklistComboBox>(includeMenu),
+                              exclude = QPointer<LayerChecklistComboBox>(excludeMenu),
+                              priority = QPointer<QSpinBox>(priority)] {
+            if (!layer || !include || !exclude || !priority) return;
+            const QSignalBlocker blockLayer(layer.data());
+            const QSignalBlocker blockPriority(priority.data());
+            const auto& overrides = collider->GetLayerOverrides();
+            layer->setCurrentIndex(layer->findData(QString::fromStdString(collider->GetCollisionLayer())));
+            include->SetSelection(overrides.include);
+            exclude->SetSelection(overrides.exclude);
+            priority->setValue(overrides.priority);
+        };
+        const auto changeOverride = [collider, refresh](auto member, auto value, const char* key, const char* label) {
+            using Value = decltype(value);
+            auto next = collider->GetLayerOverrides();
+            const auto before = next.*member;
+            next.*member = std::move(value);
+            if (!collider->SetLayerOverrides(std::move(next))) {
+                refresh();
+                return;
+            }
+            const auto after = collider->GetLayerOverrides().*member;
+            if (before == after) return;
+            if (auto* undo = collider->GetContainer()->FindSystem<UndoSystem>())
+                undo->Push(std::make_unique<PropertyCommand<Collider, Value>>(
+                    collider->GetID(), key, before, after,
+                    [member](Collider* target, const Value& val) {
+                        auto overrides = target->GetLayerOverrides();
+                        overrides.*member = val;
+                        target->SetLayerOverrides(std::move(overrides));
+                    }, label));
+        };
+        QObject::connect(layerMenu, &QComboBox::activated, layerMenu, [collider, layerMenu, refresh](int index) {
+            const auto before = collider->GetCollisionLayer();
+            const auto after = layerMenu->itemData(index).toString().toStdString();
+            if (before == after) return;
+            if (!collider->SetCollisionLayer(after)) {
+                refresh();
+                return;
+            }
+            if (auto* undo = collider->GetContainer()->FindSystem<UndoSystem>())
+                undo->Push(std::make_unique<PropertyCommand<Collider, std::string>>(
+                    collider->GetID(), "collisionLayer", before, after,
+                    [](Collider* target, const std::string& value) { target->SetCollisionLayer(value); },
+                    "Change Collision Layer"));
+        });
+        includeMenu->onSelectionChanged = [changeOverride](std::vector<std::string> ids) {
+            changeOverride(&Collider::LayerOverrides::include, std::move(ids), "includeLayers", "Change Include Layers");
+        };
+        excludeMenu->onSelectionChanged = [changeOverride](std::vector<std::string> ids) {
+            changeOverride(&Collider::LayerOverrides::exclude, std::move(ids), "excludeLayers", "Change Exclude Layers");
+        };
+        QObject::connect(priority, &QSpinBox::valueChanged, priority, [changeOverride](int value) {
+            changeOverride(&Collider::LayerOverrides::priority, value, "layerOverridePriority", "Change Override Priority");
+        });
+        const auto refreshOnChange = [refresh] { refresh(); return true; };
+        m_subscriptions.emplace_back(collider, collider->Subscribe(refreshOnChange, Collider::COLLISION_LAYER_CHANGED_EVENT));
+        m_subscriptions.emplace_back(collider, collider->Subscribe(refreshOnChange, Collider::LAYER_OVERRIDES_CHANGED_EVENT));
+        refresh();
+        AddRow("Collision Layer", layerMenu);
+        AddRow("Include Layers", includeMenu);
+        AddRow("Exclude Layers", excludeMenu);
+        AddRow("Override Priority", priority);
+    }
+
     auto setCenter = [](Collider* c, const glm::vec2& val){
         c->SetCenter(val);
     };

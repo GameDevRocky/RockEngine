@@ -2,7 +2,10 @@
 #include "dock-widgets/AnimatorGraphCanvas.hpp"
 #include "utils/AssetPickerWidget.hpp"
 #include "utils/AssetThumbnails.hpp"
-#include "utils/FrameListWidget.hpp"
+#include "utils/ProperyFactory.hpp"
+#include "utils/RefDropFilter.hpp"
+#include <QMimeData>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
@@ -41,6 +44,230 @@ namespace {
             for (int r = 0; r < grid->rowCount(); ++r)
                 grid->setRowStretch(r, 0);
     }
+
+    // Sprite ids from a drag payload, in order, dropping any that no longer resolve.
+    std::vector<std::string> SpriteFramesFromMime(const QMimeData* mime) {
+        std::vector<std::string> ids;
+        for (const auto& id : RefDropFilter::SpriteIdsFromMime(mime))
+            if (AssetManager::Get().GetSprite(id)) ids.push_back(id);
+        return ids;
+    }
+
+    // Parameters are the one list here that cannot be committed by assigning the
+    // vector. `value` on a parameter is live runtime state, and a rename has to
+    // travel through Animator::RenameParameter so every condition naming the old
+    // parameter follows it. So this walks the two lists together and routes each
+    // difference through the component's own API.
+    void CommitParameters(Animator* anim, const std::vector<AnimatorParameter>& next) {
+        if (!anim) return;
+        std::vector<std::string> names;
+        for (const auto& p : anim->GetParameters()) names.push_back(p.name);
+
+        // An appended row arrives default-constructed and unnamed.
+        if (next.size() > names.size()) {
+            for (std::size_t i = names.size(); i < next.size(); ++i)
+                anim->AddParameter(next[i].name.empty() ? "New Parameter" : next[i].name,
+                                   next[i].type);
+            return;
+        }
+        // A removed row shows up as the first index whose name no longer lines up
+        // -- or, if every surviving name matches, as the last one.
+        if (next.size() < names.size()) {
+            std::size_t gone = names.size() - 1;
+            for (std::size_t i = 0; i < next.size(); ++i)
+                if (next[i].name != names[i]) { gone = i; break; }
+            anim->RemoveParameter(names[gone]);
+            return;
+        }
+        for (std::size_t i = 0; i < next.size(); ++i) {
+            const std::string& was = names[i];
+            const std::string& now = next[i].name;
+            if (now != was && !now.empty()) anim->RenameParameter(was, now);
+            // No notification for a type or default-value edit, deliberately: it
+            // would queue a panel rebuild and pull the row out from under the spin
+            // box being dragged. A rename notifies from inside RenameParameter.
+            if (auto* p = anim->FindParameter(now.empty() ? was : now)) {
+                p->type = next[i].type;
+                p->defaultValue = next[i].defaultValue;
+            }
+        }
+    }
+
+    // One parameter as a single list element: name, type, default value. The type
+    // used to be fixed at creation by a menu hanging off a "+ Parameter" button; as
+    // a combo box in the row it is simply another editable field, which is what let
+    // that button go away rather than merely move.
+    class AnimatorParameterRowWidget : public PropertyWidget<AnimatorParameter> {
+    public:
+        AnimatorParameterRowWidget() {
+            m_container = new QWidget();
+            auto* rl = new QHBoxLayout(m_container);
+            rl->setContentsMargins(0, 0, 0, 0);
+            rl->setSpacing(3);
+
+            m_name = new QLineEdit(m_container);
+            m_name->setPlaceholderText("name");
+            rl->addWidget(m_name, 1);
+
+            m_type = new QComboBox(m_container);
+            m_type->addItems({ "Float", "Int", "Bool", "Trigger" });
+            rl->addWidget(m_type);
+
+            m_spin = new QDoubleSpinBox(m_container);
+            m_spin->setRange(-1e6, 1e6);
+            m_spin->setFixedWidth(70);
+            rl->addWidget(m_spin);
+
+            m_check = new QCheckBox(m_container);
+            rl->addWidget(m_check);
+
+            // The name commits on editingFinished, not per keystroke: a rename goes
+            // through Animator::RenameParameter, which rewrites every condition
+            // naming the old parameter, and doing that per keystroke would rename
+            // through "s", "sp", "spe" on the way to "speed".
+            QObject::connect(m_name, &QLineEdit::editingFinished, m_name,
+                             [this]() { publish(); });
+            QObject::connect(m_type, &QComboBox::currentIndexChanged, m_type,
+                             [this](int) { applyType(); publish(); });
+            QObject::connect(m_spin, &QDoubleSpinBox::valueChanged, m_spin,
+                             [this](double) { publish(); });
+            QObject::connect(m_check, &QCheckBox::toggled, m_check,
+                             [this](bool) { publish(); });
+        }
+
+        QWidget* GetWidget() override { return m_container; }
+        bool IsValid() override { return !m_container.isNull(); }
+
+        void SetValue(const AnimatorParameter& v) override {
+            m_value = v;
+            QSignalBlocker b1(m_name), b2(m_type), b3(m_spin), b4(m_check);
+            m_name->setText(QString::fromStdString(v.name));
+            m_type->setCurrentIndex(static_cast<int>(v.type));
+            m_spin->setValue(v.defaultValue);
+            m_check->setChecked(v.defaultValue != 0.0f);
+            applyType();
+        }
+
+        AnimatorParameter GetValue() override { return read(); }
+
+    private:
+        AnimatorParameter::Type type() const {
+            return static_cast<AnimatorParameter::Type>(m_type->currentIndex());
+        }
+        bool numeric() const {
+            return type() == AnimatorParameter::Type::Float
+                || type() == AnimatorParameter::Type::Int;
+        }
+
+        // Float/Int get the spin box, Bool/Trigger the checkbox -- one value cell
+        // either way, so the rows stay aligned down the panel.
+        void applyType() {
+            m_spin->setDecimals(type() == AnimatorParameter::Type::Int ? 0 : 3);
+            m_spin->setVisible(numeric());
+            m_check->setVisible(!numeric());
+        }
+
+        AnimatorParameter read() const {
+            AnimatorParameter p = m_value;   // preserves the runtime `value` field
+            p.name = m_name->text().toStdString();
+            p.type = type();
+            p.defaultValue = numeric() ? static_cast<float>(m_spin->value())
+                                       : (m_check->isChecked() ? 1.0f : 0.0f);
+            return p;
+        }
+
+        void publish() {
+            m_value = read();
+            if (onChanged) onChanged(m_value);
+        }
+
+        AnimatorParameter m_value;
+        QPointer<QWidget> m_container;
+        QLineEdit* m_name = nullptr;
+        QComboBox* m_type = nullptr;
+        QDoubleSpinBox* m_spin = nullptr;
+        QCheckBox* m_check = nullptr;
+    };
+
+    // One condition as a single list element: which parameter, how it is compared,
+    // and to what. The choices are read when the row is built, so a row always
+    // offers exactly the parameters the animator currently has.
+    class AnimatorConditionRowWidget : public PropertyWidget<AnimatorCondition> {
+    public:
+        explicit AnimatorConditionRowWidget(const QStringList& parameterNames) {
+            m_container = new QWidget();
+            auto* rl = new QHBoxLayout(m_container);
+            rl->setContentsMargins(0, 0, 0, 0);
+            rl->setSpacing(2);
+
+            m_param = new QComboBox(m_container);
+            m_param->addItems(parameterNames);
+            rl->addWidget(m_param, 1);
+
+            m_mode = new QComboBox(m_container);
+            m_mode->addItems({ ">", "<", "==", "!=", "true", "false" });
+            rl->addWidget(m_mode);
+
+            m_threshold = new QDoubleSpinBox(m_container);
+            m_threshold->setRange(-1e6, 1e6);
+            m_threshold->setFixedWidth(60);
+            rl->addWidget(m_threshold);
+
+            QObject::connect(m_param, &QComboBox::currentTextChanged, m_param,
+                             [this](const QString&) { publish(); });
+            QObject::connect(m_mode, &QComboBox::currentIndexChanged, m_mode,
+                             [this](int) { publish(); });
+            QObject::connect(m_threshold, &QDoubleSpinBox::valueChanged, m_threshold,
+                             [this](double) { publish(); });
+        }
+
+        QWidget* GetWidget() override { return m_container; }
+        bool IsValid() override { return !m_container.isNull(); }
+
+        void SetValue(const AnimatorCondition& v) override {
+            QSignalBlocker b1(m_param), b2(m_mode), b3(m_threshold);
+            // An appended row names nothing yet; show the first parameter so it
+            // reads as a real clause instead of a blank one.
+            if (v.parameter.empty()) m_param->setCurrentIndex(0);
+            else m_param->setCurrentText(QString::fromStdString(v.parameter));
+            m_mode->setCurrentIndex(static_cast<int>(v.mode));
+            m_threshold->setValue(v.threshold);
+        }
+
+        AnimatorCondition GetValue() override {
+            AnimatorCondition c;
+            c.parameter = m_param->currentText().toStdString();
+            c.mode = static_cast<AnimatorCondition::Mode>(m_mode->currentIndex());
+            c.threshold = static_cast<float>(m_threshold->value());
+            return c;
+        }
+
+    private:
+        void publish() { if (onChanged) onChanged(GetValue()); }
+
+        QPointer<QWidget> m_container;
+        QComboBox* m_param = nullptr;
+        QComboBox* m_mode = nullptr;
+        QDoubleSpinBox* m_threshold = nullptr;
+    };
+}
+
+// A list reaches its element editor through PropertyFactory::Create<T>, so a list
+// of a custom struct registers its row by specializing it -- the same way the
+// TileSet and RuntimeBar lists register theirs.
+template<>
+inline PropertyWidget<AnimatorParameter>* PropertyFactory::Create<AnimatorParameter>(
+        const Properties::PropDesc&) {
+    return new AnimatorParameterRowWidget();
+}
+
+// Condition rows are built through the list's childFactory instead, because each
+// one has to be handed the animator's current parameter names. This specialization
+// is what lets the branch in appendRow that never runs still link.
+template<>
+inline PropertyWidget<AnimatorCondition>* PropertyFactory::Create<AnimatorCondition>(
+        const Properties::PropDesc&) {
+    return new AnimatorConditionRowWidget(QStringList{});
 }
 
 // ─── construction ─────────────────────────────────────────────────────────────
@@ -242,67 +469,19 @@ void AnimatorGui::RebuildParametersPanel() {
 
     AddSectionTitle(m_paramsLayout, m_paramsRow, "Parameters", false);
 
-    for (const auto& p : m_animator->GetParameters()) {
-        const std::string name = p.name;
-        const AnimatorParameter::Type type = p.type;
-        const float def = p.defaultValue;
-
-        // A parameter's name is itself editable, so the left column is a line edit
-        // rather than a static label — the columns still line up with every other
-        // row in the panel.
-        auto* nameEdit = new QLineEdit(QString::fromStdString(name));
-        nameEdit->setToolTip(type == AnimatorParameter::Type::Float   ? "Float"
-                           : type == AnimatorParameter::Type::Int     ? "Int"
-                           : type == AnimatorParameter::Type::Bool    ? "Bool" : "Trigger");
-        connect(nameEdit, &QLineEdit::editingFinished, this, [this, name, nameEdit]() {
-            const std::string nn = nameEdit->text().toStdString();
-            if (m_animator && !nn.empty() && nn != name) m_animator->RenameParameter(name, nn);
-        });
-
-        auto* valueCell = new QWidget();
-        auto* rl = new QHBoxLayout(valueCell);
-        rl->setContentsMargins(0, 0, 0, 0);
-        rl->setSpacing(3);
-
-        if (type == AnimatorParameter::Type::Float || type == AnimatorParameter::Type::Int) {
-            auto* spin = new QDoubleSpinBox();
-            spin->setRange(-1e6, 1e6);
-            spin->setDecimals(type == AnimatorParameter::Type::Int ? 0 : 3);
-            spin->setValue(def);
-            spin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-            connect(spin, &QDoubleSpinBox::valueChanged, this, [this, name](double v) {
-                if (m_animator) if (auto* pp = m_animator->FindParameter(name)) pp->defaultValue = static_cast<float>(v);
-            });
-            rl->addWidget(spin, 1);
-        } else {
-            auto* chk = new QCheckBox();
-            chk->setChecked(def != 0.0f);
-            connect(chk, &QCheckBox::toggled, this, [this, name](bool on) {
-                if (m_animator) if (auto* pp = m_animator->FindParameter(name)) pp->defaultValue = on ? 1.0f : 0.0f;
-            });
-            rl->addWidget(chk, 1);
-        }
-
-        auto* del = new QPushButton("×");   // ×
-        del->setFixedWidth(22);
-        connect(del, &QPushButton::clicked, this, [this, name]() { if (m_animator) m_animator->RemoveParameter(name); });
-        rl->addWidget(del);
-
-        m_paramsLayout->addWidget(nameEdit, m_paramsRow, 0);
-        m_paramsLayout->addWidget(valueCell, m_paramsRow, 1);
-        ++m_paramsRow;
-    }
-
-    auto* addBtn = new QPushButton("+ Parameter");
-    connect(addBtn, &QPushButton::clicked, this, [this, addBtn]() {
-        QMenu menu(addBtn);
-        menu.addAction("Float",   this, [this]{ if (m_animator) m_animator->AddParameter("New Float",   AnimatorParameter::Type::Float); });
-        menu.addAction("Int",     this, [this]{ if (m_animator) m_animator->AddParameter("New Int",     AnimatorParameter::Type::Int); });
-        menu.addAction("Bool",    this, [this]{ if (m_animator) m_animator->AddParameter("New Bool",    AnimatorParameter::Type::Bool); });
-        menu.addAction("Trigger", this, [this]{ if (m_animator) m_animator->AddParameter("New Trigger", AnimatorParameter::Type::Trigger); });
-        menu.exec(addBtn->mapToGlobal(QPoint(0, addBtn->height())));
-    });
-    AddFullRow(m_paramsLayout, m_paramsRow, addBtn);
+    auto params = std::make_unique<ListPropertyWidget<AnimatorParameter>>(
+        // Rows come from the Create<AnimatorParameter> specialization above. Not
+        // draggable: parameter order carries no meaning, and there is no engine call
+        // that reorders them while preserving each one's live value and the
+        // conditions that name it.
+        Properties::PropDesc(), nullptr, false);
+    params->SetValue(m_animator->GetParameters());
+    params->onChanged = [this](const std::vector<AnimatorParameter>& v) {
+        CommitParameters(m_animator, v);
+    };
+    QWidget* paramsWidget = params->GetWidget();
+    new PropertyWidgetHolder(std::move(params), paramsWidget);
+    AddFullRow(m_paramsLayout, m_paramsRow, paramsWidget);
     AddTrailingStretch(m_paramsLayout, m_paramsRow);
 }
 
@@ -314,7 +493,6 @@ void AnimatorGui::ClearInspector() {
     if (!m_inspectorLayout) return;
     clearLayout(m_inspectorLayout);
     m_inspectorRow = 0;
-    m_frameList = nullptr;
     auto* hint = new QLabel("Select a state or transition");
     hint->setStyleSheet("color:#888;");
     hint->setAlignment(Qt::AlignCenter);
@@ -328,7 +506,6 @@ void AnimatorGui::ShowStateInspector(const std::string& stateName) {
     m_inspectorTransitionId.clear();
     clearLayout(m_inspectorLayout);
     m_inspectorRow = 0;
-    m_frameList = nullptr;
     if (!m_animator) return;
     AnimatorState* s = m_animator->FindState(stateName);
     if (!s) { m_inspectorState.clear(); return; }
@@ -375,44 +552,36 @@ void AnimatorGui::ShowStateInspector(const std::string& stateName) {
     // itself a label+field pair (the sprite reference widget).
     AddSectionTitle(m_inspectorLayout, m_inspectorRow, "Frames");
 
-    auto* frames = new FrameListWidget();
-    m_frameList = frames;
-    frames->getFrames = [this, stateName]() -> std::vector<std::string> {
-        if (!m_animator) return {};
-        AnimatorState* st = m_animator->FindState(stateName);
-        return st ? st->frames : std::vector<std::string>{};
-    };
-    frames->onSetFrame = [this, stateName](int idx, const std::string& id) {
-        // In-place edit: no structural change, so no rebuild — rebuilding here
-        // would delete the very widget handling this callback.
-        if (m_animator) m_animator->SetFrame(stateName, idx, id);
-    };
-    frames->onAddFrames = [this, stateName](const std::vector<std::string>& ids) {
+    auto frames = std::make_unique<ListPropertyWidget<std::string>>(
+        Properties::PropDesc(),
+        []() -> PropertyWidget<std::string>* {
+            // The widget class the object inspector uses for a SPRITE field, so a
+            // frame slot behaves identically to every other asset reference.
+            return new ObjectRefPropertyWidget(
+                Properties::PropDesc().Tag(Properties::Tags::SPRITE)
+                                      .RefType(Properties::Tags::OBJECT_REF));
+        });
+    frames->ShowRightIndices();
+    // Frames arrive by dragging sprites in, never from an add button: appending a
+    // default-constructed element would add an empty slot, not a frame.
+    frames->SetAppendEnabled(false);
+    frames->SetDropDecoder(&SpriteFramesFromMime, "Drag sprites here");
+    frames->SetValue(s->frames);
+    frames->onChanged = [this, stateName](const std::vector<std::string>& v) {
         if (!m_animator) return;
-        for (const auto& id : ids) m_animator->AddFrame(stateName, id);
-        RefreshFrameList();
+        if (auto* st = m_animator->FindState(stateName)) {
+            // The list owns the order, so every edit -- drop, reorder, remove,
+            // retarget one slot -- arrives as the finished vector. Assigning it is
+            // precisely what the component's own frame mutators do.
+            st->frames = v;
+            m_animator->NotifyGraphChanged();
+        }
     };
-    frames->onRemoveFrame = [this, stateName](int idx) {
-        if (m_animator) m_animator->RemoveFrame(stateName, idx);
-        RefreshFrameList();
-    };
-    frames->onMoveFrame = [this, stateName](int from, int to) {
-        if (m_animator) m_animator->MoveFrame(stateName, from, to);
-        RefreshFrameList();
-    };
-    frames->Rebuild();
-    AddFullRow(m_inspectorLayout, m_inspectorRow, frames);
+    QWidget* framesWidget = frames->GetWidget();
+    new PropertyWidgetHolder(std::move(frames), framesWidget);
+    AddFullRow(m_inspectorLayout, m_inspectorRow, framesWidget);
 
     AddTrailingStretch(m_inspectorLayout, m_inspectorRow);
-}
-
-// Frame edits are triggered from inside the frame rows themselves, so the rebuild
-// has to be queued — tearing the rows down underneath the click handler that asked
-// for it would destroy the sender mid-signal.
-void AnimatorGui::RefreshFrameList() {
-    QMetaObject::invokeMethod(this, [this]() {
-        if (m_frameList) m_frameList->Rebuild();
-    }, Qt::QueuedConnection);
 }
 
 void AnimatorGui::ShowTransitionInspector(const std::string& transitionId) {
@@ -420,7 +589,6 @@ void AnimatorGui::ShowTransitionInspector(const std::string& transitionId) {
     m_inspectorState.clear();
     clearLayout(m_inspectorLayout);
     m_inspectorRow = 0;
-    m_frameList = nullptr;
     if (!m_animator) return;
     AnimatorTransition* t = m_animator->FindTransition(transitionId);
     if (!t) { m_inspectorTransitionId.clear(); return; }
@@ -455,65 +623,29 @@ void AnimatorGui::ShowTransitionInspector(const std::string& transitionId) {
     QStringList paramNames;
     for (const auto& p : m_animator->GetParameters()) paramNames << QString::fromStdString(p.name);
 
-    for (int ci = 0; ci < static_cast<int>(t->conditions.size()); ++ci) {
-        const AnimatorCondition& c = t->conditions[ci];
-        auto* row = new QWidget();
-        auto* rl = new QHBoxLayout(row);
-        rl->setContentsMargins(0, 0, 0, 0);
-        rl->setSpacing(2);
-
-        auto* paramCombo = new QComboBox();
-        paramCombo->addItems(paramNames);
-        paramCombo->setCurrentText(QString::fromStdString(c.parameter));
-        connect(paramCombo, &QComboBox::currentTextChanged, this, [this, transitionId, ci](const QString& txt) {
-            if (m_animator) if (auto* tr = m_animator->FindTransition(transitionId))
-                if (ci < static_cast<int>(tr->conditions.size())) tr->conditions[ci].parameter = txt.toStdString();
+    auto conds = std::make_unique<ListPropertyWidget<AnimatorCondition>>(
+        Properties::PropDesc(),
+        [paramNames]() -> PropertyWidget<AnimatorCondition>* {
+            return new AnimatorConditionRowWidget(paramNames);
         });
-        rl->addWidget(paramCombo, 1);
-
-        auto* modeCombo = new QComboBox();
-        modeCombo->addItems({ ">", "<", "==", "!=", "true", "false" });
-        modeCombo->setCurrentIndex(static_cast<int>(c.mode));
-        connect(modeCombo, &QComboBox::currentIndexChanged, this, [this, transitionId, ci](int idx) {
-            if (m_animator) if (auto* tr = m_animator->FindTransition(transitionId))
-                if (ci < static_cast<int>(tr->conditions.size())) tr->conditions[ci].mode = static_cast<AnimatorCondition::Mode>(idx);
-        });
-        rl->addWidget(modeCombo);
-
-        auto* thr = new QDoubleSpinBox();
-        thr->setRange(-1e6, 1e6);
-        thr->setValue(c.threshold);
-        thr->setFixedWidth(60);
-        connect(thr, &QDoubleSpinBox::valueChanged, this, [this, transitionId, ci](double v) {
-            if (m_animator) if (auto* tr = m_animator->FindTransition(transitionId))
-                if (ci < static_cast<int>(tr->conditions.size())) tr->conditions[ci].threshold = static_cast<float>(v);
-        });
-        rl->addWidget(thr);
-
-        auto* del = new QPushButton("×");
-        del->setFixedWidth(22);
-        connect(del, &QPushButton::clicked, this, [this, transitionId, ci]() {
-            if (m_animator) if (auto* tr = m_animator->FindTransition(transitionId))
-                if (ci < static_cast<int>(tr->conditions.size())) tr->conditions.erase(tr->conditions.begin() + ci);
-            QMetaObject::invokeMethod(this, [this, transitionId]{ ShowTransitionInspector(transitionId); }, Qt::QueuedConnection);
-        });
-        rl->addWidget(del);
-
-        // A condition is one expression, not a name/value pair, so it spans both
-        // columns rather than being squeezed into the right-hand one.
-        AddFullRow(m_inspectorLayout, m_inspectorRow, row);
-    }
-
-    auto* addCond = new QPushButton("Add Condition");
-    connect(addCond, &QPushButton::clicked, this, [this, transitionId]() {
-        if (m_animator) if (auto* tr = m_animator->FindTransition(transitionId)) {
-            AnimatorCondition c;
-            if (!m_animator->GetParameters().empty()) c.parameter = m_animator->GetParameters().front().name;
-            tr->conditions.push_back(c);
-        }
-        QMetaObject::invokeMethod(this, [this, transitionId]{ ShowTransitionInspector(transitionId); }, Qt::QueuedConnection);
-    });
-    AddFullRow(m_inspectorLayout, m_inspectorRow, addCond);
+    conds->SetValue(t->conditions);
+    conds->onChanged = [this, transitionId](const std::vector<AnimatorCondition>& v) {
+        if (!m_animator) return;
+        auto* tr = m_animator->FindTransition(transitionId);
+        if (!tr) return;
+        std::vector<AnimatorCondition> next = v;
+        // An appended row is default-constructed and so names no parameter; point it
+        // at the first one, which is what the old "Add Condition" button did.
+        const auto& params = m_animator->GetParameters();
+        if (!params.empty())
+            for (auto& c : next)
+                if (c.parameter.empty()) c.parameter = params.front().name;
+        tr->conditions = std::move(next);
+        m_animator->NotifyGraphChanged();
+    };
+    QWidget* condsWidget = conds->GetWidget();
+    new PropertyWidgetHolder(std::move(conds), condsWidget);
+    AddFullRow(m_inspectorLayout, m_inspectorRow, condsWidget);
 
     auto* delT = new QPushButton("Delete Transition");
     connect(delT, &QPushButton::clicked, this, [this, transitionId]() {

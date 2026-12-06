@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from rock_engine.components import collider_module
 from ...utils.re_math import Vector2
 from .component_handler import Component
@@ -11,6 +13,51 @@ class Collider(Component):
 
     def _collider_key(self):
         return self._resolve_component_id() or self._gameobject_id
+
+    @property
+    def collision_layer(self) -> str:
+        """The stable ID of this collider's layer."""
+        return collider_module.get_collision_layer(self._resolve_component_id() or "")
+
+    @collision_layer.setter
+    def collision_layer(self, value: str):
+        collider_module.set_collision_layer(self._resolve_component_id() or "", value)
+
+    @property
+    def include_layers(self) -> list[str]:
+        """Layer IDs this collider explicitly allows."""
+        return collider_module.get_include_layers(self._resolve_component_id() or "")
+
+    @include_layers.setter
+    def include_layers(self, value: Iterable[str]):
+        if isinstance(value, str):
+            raise TypeError("include_layers expects a collection of layer IDs")
+        collider_module.set_include_layers(self._resolve_component_id() or "", list(value))
+
+    @property
+    def exclude_layers(self) -> list[str]:
+        """Layer IDs this collider explicitly blocks."""
+        return collider_module.get_exclude_layers(self._resolve_component_id() or "")
+
+    @exclude_layers.setter
+    def exclude_layers(self, value: Iterable[str]):
+        if isinstance(value, str):
+            raise TypeError("exclude_layers expects a collection of layer IDs")
+        collider_module.set_exclude_layers(self._resolve_component_id() or "", list(value))
+
+    @property
+    def layer_override_priority(self) -> int:
+        """Higher priority wins conflicting overrides; exclusions win ties."""
+        return collider_module.get_layer_override_priority(self._resolve_component_id() or "")
+
+    @layer_override_priority.setter
+    def layer_override_priority(self, value: int):
+        collider_module.set_layer_override_priority(self._resolve_component_id() or "", value)
+
+    @property
+    def collision_layers(self) -> dict[str, str]:
+        """Available layer IDs mapped to their display names."""
+        return collider_module.get_collision_layers(self._resolve_component_id() or "")
 
     @property
     def center(self) -> Vector2:

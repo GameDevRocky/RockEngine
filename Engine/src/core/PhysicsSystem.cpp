@@ -2,6 +2,9 @@
 #include "engine/core/Container.hpp"
 #include "engine/core/TimeManager.hpp"
 #include "engine/core/GameObject.hpp"
+#include "engine/components/Collider.hpp"
+#include "engine/core/PhysicsLayerManager.hpp"
+#include "engine/serialization/Registry.hpp"
 #include "engine/debug/Console.hpp"
 #include <iostream>
 void PhysicsSystem::Init(){
@@ -16,14 +19,105 @@ void PhysicsSystem::Init(){
     worldDef.gravity = {0.0f, -9.8f};
     worldDef.gravity *= 1.0f; 
     worldId = b2CreateWorld(&worldDef);
+    if (b2World_IsValid(worldId)) b2World_SetCustomFilterCallback(worldId, &PhysicsSystem::FilterLayerOverrides, this);
     std::cout << "PhysicsSystem: World created, valid=" << B2_IS_NON_NULL(worldId) << std::endl;
 }
 
+
+void PhysicsSystem::RegisterCollider(const std::string& colliderId) {
+    colliderIds.insert(colliderId);
+}
+
+void PhysicsSystem::UnregisterCollider(const std::string& colliderId) {
+    colliderIds.erase(colliderId);
+    pendingColliderFilters.erase(colliderId);
+    if (const auto entry = colliderShapeKeys.find(colliderId); entry != colliderShapeKeys.end()) {
+        for (const auto key : entry->second) shapeLayerRules.erase(key);
+        colliderShapeKeys.erase(entry);
+    }
+}
+
+void PhysicsSystem::QueueColliderFilterUpdate(const std::string& colliderId) {
+    pendingColliderFilters.insert(colliderId);
+}
+
+void PhysicsSystem::QueueAllColliderFilterUpdates() {
+    pendingColliderFilters.insert(colliderIds.begin(), colliderIds.end());
+}
+
+bool PhysicsSystem::FilterLayerOverrides(b2ShapeId first, b2ShapeId second, void* context) {
+    // Box2D can run this callback on workers. The snapshot is immutable during Step,
+    // and the callback never queries or mutates the Box2D world or registry.
+    const auto& rules = static_cast<const PhysicsSystem*>(context)->shapeLayerRules;
+    const auto lookup = [&](b2ShapeId shape) {
+        const auto it = rules.find(b2StoreShapeId(shape));
+        return it == rules.end() ? ShapeLayerRules{} : it->second;
+    };
+    const auto a = lookup(first);
+    const auto b = lookup(second);
+    const auto decide = [](const ShapeLayerRules& owner, std::uint64_t other) {
+        if (owner.exclude & other) return -1;
+        if (owner.include & other) return 1;
+        return 0;
+    };
+    const int firstDecision = decide(a, b.category);
+    const int secondDecision = decide(b, a.category);
+    if (firstDecision == 0) return secondDecision >= 0;
+    if (secondDecision == 0 || firstDecision == secondDecision) return firstDecision > 0;
+    if (a.priority == b.priority) return false;
+    return (a.priority > b.priority ? firstDecision : secondDecision) > 0;
+}
+
+void PhysicsSystem::ApplyPendingCollisionFilters() {
+    if (pendingColliderFilters.empty()) return;
+    auto* worldRegistry = container->FindSystem<Registry>();
+    const auto* layers = container->FindSystem<PhysicsLayerManager>();
+    const auto bits = [layers](const std::string& id) -> std::uint64_t {
+        return layers ? layers->LayerBits(id) : id == PhysicsLayerManager::DefaultId ? 1 : 0;
+    };
+    if (worldRegistry) for (const auto& id : pendingColliderFilters) {
+        auto* collider = worldRegistry->Find<Collider>(id);
+        if (!collider) continue;
+        const auto filter = collider->ResolveCollisionFilter();
+        const auto& overrides = collider->GetLayerOverrides();
+        ShapeLayerRules rules;
+        if (const auto category = bits(collider->GetCollisionLayer())) rules.category = category;
+        for (const auto& layer : overrides.include) rules.include |= bits(layer);
+        for (const auto& layer : overrides.exclude) rules.exclude |= bits(layer);
+        rules.priority = overrides.priority;
+
+        auto& keys = colliderShapeKeys[id];
+        std::erase_if(keys, [&](std::uint64_t key) {
+            if (b2Shape_IsValid(b2LoadShapeId(key))) return false;
+            shapeLayerRules.erase(key);
+            return true;
+        });
+        for (const auto shape : collider->GetCollisionShapes()) {
+            if (!b2Shape_IsValid(shape)) continue;
+            const auto key = b2StoreShapeId(shape);
+            auto [entry, inserted] = shapeLayerRules.try_emplace(key, rules);
+            const bool changed = !inserted && entry->second != rules;
+            if (inserted) keys.push_back(key);
+            entry->second = rules;
+            const auto previous = b2Shape_GetFilter(shape);
+            if (changed && filter.maskBits != 0 && previous.categoryBits == filter.categoryBits &&
+                previous.maskBits == filter.maskBits && previous.groupIndex == filter.groupIndex) {
+                auto reset = filter;
+                reset.maskBits = 0;
+                b2Shape_SetFilter(shape, reset); // Force Box2D to reconsider existing pairs.
+            }
+            b2Shape_SetFilter(shape, filter);
+        }
+    }
+    pendingColliderFilters.clear();
+}
 
 void PhysicsSystem::Step() {
     if (container->GetMode() == Container::Mode::Editor) return;
     if (!B2_IS_NON_NULL(worldId)) return;
 
+    // Scripts may edit filters during event dispatch. Refilter only before the next step.
+    ApplyPendingCollisionFilters();
     b2World_Step(worldId, timeManager->FixedDeltaTime(), 4);
 
     b2ContactEvents contactEvents = b2World_GetContactEvents(worldId);

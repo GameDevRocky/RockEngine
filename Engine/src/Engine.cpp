@@ -6,6 +6,7 @@
 #include <pybind11/embed.h>
 #include "engine/bindings/PythonBindings.hpp"
 #include "engine/core/PhysicsSystem.hpp"
+#include "engine/core/PhysicsLayerManager.hpp"
 #include "engine/core/SelectionManager.hpp"
 #include "engine/core/UndoSystem.hpp"
 #include "engine/core/LayerManager.hpp"
@@ -92,6 +93,7 @@ void Engine::Init() {
     editorContainer->AddSystem(new Registry());
     editorContainer->AddSystem(new TimeManager());
     editorContainer->AddSystem(new InputManager());
+    editorContainer->AddSystem(new PhysicsLayerManager());
     editorContainer->AddSystem(new PhysicsSystem());
     editorContainer->AddSystem(new SceneManager());
     editorContainer->AddSystem(new SelectionManager());

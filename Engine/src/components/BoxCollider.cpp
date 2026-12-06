@@ -85,7 +85,9 @@ void BoxCollider::CreateShape(){
     definition.material.restitution = bounciness;
     definition.material.rollingResistance = rollingResistance;
     definition.density = density;
-    definition.filter = filter;
+    definition.filter = ResolveCollisionFilter();
+    definition.enableCustomFiltering = true;
+    QueueCollisionFilterUpdate();
     definition.isSensor = isSensor;
     glm::vec2 worldScale = transform->GetWorldScale();
     glm::vec2 scaledSize = size * glm::abs(worldScale);  // Use absolute scale for physics shapes
@@ -129,7 +131,7 @@ BoxCollider* BoxCollider::Copy(){
     copy->enabled = enabled;
     copy->gameobject_id = gameobject_id;
     copy->center = center;
-    copy->filter = filter;
+    CopyCollisionSettingsTo(*copy);
     copy->isSensor = isSensor;
     copy->density = density;
     copy->friction = friction;

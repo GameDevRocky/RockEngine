@@ -58,6 +58,8 @@ public:
     bool IsGeometryDirty() const { return geometryDirty; }
 
 private:
+    void ApplyShapeFilter(b2Filter value) override;
+    std::vector<b2ShapeId> GetCollisionShapes() const override;
     struct SubscriptionIds {
         std::vector<int> editor;
         std::vector<int> tileMap;

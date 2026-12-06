@@ -3,6 +3,13 @@
 #include <pybind11/embed.h> 
 #include "dock-widgets/RuntimeBar.hpp"
 #include "dock-widgets/BackgroundTasksDock.hpp"
+#include "dock-widgets/InspectorGui.hpp"
+#include "engine/core/PhysicsLayerManager.hpp"
+#include <QLineEdit>
+#include <QSignalBlocker>
+#include <QUuid>
+#include <array>
+#include "engine/core/PhysicsSystem.hpp"
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -11,6 +18,8 @@
 #include <QSaveFile>
 #include <QScreen>
 #include <QScrollArea>
+#include <QPainter>
+#include <QPixmap>
 #include <QVBoxLayout>
 #include <memory>
 #include "utils/ProperyFactory.hpp"
@@ -30,6 +39,36 @@ using namespace EngineUtils;
 
 
 namespace py = pybind11;
+
+namespace {
+class CollisionLayerRow final : public PropertyWidget<CollisionLayer> {
+public:
+    CollisionLayerRow() : edit(new QLineEdit()) {
+        QObject::connect(edit, &QLineEdit::textEdited, edit, [this](const QString& text) {
+            value.name = text.toStdString();
+            if (onChanged) onChanged(value);
+        });
+    }
+    QWidget* GetWidget() override { return edit; }
+    bool IsValid() override { return !edit.isNull(); }
+    CollisionLayer GetValue() override { return value; }
+    void SetValue(const CollisionLayer& layer) override {
+        value = layer;
+        if (!edit) return;
+        const QSignalBlocker blocker(edit.data());
+        edit->setReadOnly(layer.id == PhysicsLayerManager::DefaultId);
+        edit->setText(QString::fromStdString(layer.name));
+    }
+private:
+    QPointer<QLineEdit> edit;
+    CollisionLayer value;
+};
+}
+
+template<>
+inline PropertyWidget<CollisionLayer>* PropertyFactory::Create<CollisionLayer>(const Properties::PropDesc&) {
+    return new CollisionLayerRow();
+}
 
 namespace {
 
@@ -95,19 +134,34 @@ bool RequestPlayMode(bool entering) {
     return playModeTransitionInFlight;
 }
 
+enum class DefinitionKind { Tags, SortingLayers, CollisionLayers };
+
 class DefinitionsPopup final : public QWidget {
 public:
-    DefinitionsPopup(QPushButton* anchor, bool layers)
-        : QWidget(anchor, Qt::Popup), anchor(anchor), layers(layers),
-          list(std::make_unique<ListPropertyWidget<std::string>>(
-              Properties::PropDesc(), nullptr, true, false)) {
+    DefinitionsPopup(QPushButton* anchor, DefinitionKind kind, const QString& title)
+        : QWidget(anchor, Qt::Popup), anchor(anchor), kind(kind) {
+        setAccessibleName(title);
         auto* layout = new QVBoxLayout(this);
+        auto* heading = new QLabel(title, this);
+        auto headingFont = heading->font();
+        headingFont.setBold(true);
+        heading->setFont(headingFont);
+        layout->addWidget(heading);
+        QWidget* listWidget = nullptr;
+        if (kind == DefinitionKind::CollisionLayers) {
+            collisionList = std::make_unique<ListPropertyWidget<CollisionLayer>>(Properties::PropDesc(), nullptr, true, false);
+            collisionList->ShowRightIndices(1);
+            listWidget = collisionList->GetWidget();
+        } else {
+            list = std::make_unique<ListPropertyWidget<std::string>>(Properties::PropDesc(), nullptr, true, false);
+            listWidget = list->GetWidget();
+        }
         auto* scroll = new QScrollArea(this);
         scroll->setWidgetResizable(true);
         auto* contents = new QWidget(scroll);
         auto* rows = new QVBoxLayout(contents);
         rows->setContentsMargins(0, 0, 0, 0);
-        rows->addWidget(list->GetWidget());
+        rows->addWidget(listWidget);
         rows->addStretch();
         scroll->setWidget(contents);
         layout->addWidget(scroll, 1);
@@ -123,10 +177,19 @@ public:
     void Open() {
         auto* world = EditableWorld();
         if (!world || !anchor->screen()) return;
-        auto* tags = world->FindSystem<TagManager>();
-        auto* sorting = world->FindSystem<LayerManager>();
-        if (layers ? !sorting : !tags) return;
-        list->SetValue(layers ? sorting->GetLayerNames() : tags->GetTags());
+        if (collisionList) {
+            const auto* physicsLayers = world->FindSystem<PhysicsLayerManager>();
+            if (!physicsLayers) return;
+            collisionList->SetValue(physicsLayers->GetConfig().layers);
+        } else if (kind == DefinitionKind::SortingLayers) {
+            const auto* sorting = world->FindSystem<LayerManager>();
+            if (!sorting) return;
+            list->SetValue(sorting->GetLayerNames());
+        } else {
+            const auto* tags = world->FindSystem<TagManager>();
+            if (!tags) return;
+            list->SetValue(tags->GetTags());
+        }
         status->hide();
         const QRect available = anchor->screen()->availableGeometry();
         QPoint top = anchor->mapToGlobal(QPoint(0, anchor->height()));
@@ -151,9 +214,48 @@ private:
         status->show();
     }
 
+    bool WriteConfig(const YAML::Node& config, const char* path) {
+        const auto bytes = QByteArray::fromStdString(YAML::Dump(config) + "\n");
+        QSaveFile file(QString::fromStdString(GetAssetPath(path)));
+        if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit()) return true;
+        Error(tr("Could not save: %1").arg(file.errorString()));
+        return false;
+    }
+
     void Save() {
         auto* world = EditableWorld();
         if (!world) { hide(); return; }
+        if (collisionList) {
+            auto* manager = world->FindSystem<PhysicsLayerManager>();
+            if (!manager) return;
+            CollisionLayerConfig candidate;
+            candidate.layers = collisionList->GetValue();
+            if (candidate.layers.size() > PhysicsLayerManager::MaxLayers) {
+                Error(tr("There can be at most 64 collision layers."));
+                return;
+            }
+            std::array<bool, PhysicsLayerManager::MaxLayers> used{};
+            for (const auto& layer : candidate.layers)
+                if (!layer.id.empty()) used[layer.bit] = true;
+            for (auto& layer : candidate.layers) {
+                layer.name = QString::fromStdString(layer.name).trimmed().toStdString();
+                if (!layer.id.empty()) continue;
+                const auto slot = std::find(used.begin(), used.end(), false);
+                layer.bit = static_cast<int>(slot - used.begin());
+                *slot = true;
+                layer.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+            }
+            if (candidate.layers == manager->GetConfig().layers) { hide(); return; }
+            const auto error = PhysicsLayerManager::Validate(candidate);
+            if (!error.empty()) { Error(QString::fromStdString(error)); return; }
+            if (!WriteConfig(PhysicsLayerManager::Serialize(candidate), PhysicsLayerManager::ConfigPath)) return;
+            manager->SetConfig(std::move(candidate));
+            if (auto* physics = world->FindSystem<PhysicsSystem>()) physics->QueueAllColliderFilterUpdates();
+            InspectorGui::Get()->RequestRebuild();
+            hide();
+            return;
+        }
+        const bool layers = kind == DefinitionKind::SortingLayers;
         auto* tags = world->FindSystem<TagManager>();
         auto* sorting = world->FindSystem<LayerManager>();
         if (layers ? !sorting : !tags) { hide(); return; }
@@ -179,20 +281,16 @@ private:
         }
         YAML::Node config;
         config[layers ? "SortingLayers" : "Tags"] = entries;
-        const auto bytes = QByteArray::fromStdString(YAML::Dump(config) + "\n");
-        QSaveFile file(QString::fromStdString(GetAssetPath(layers
-            ? "Domain/lib/configs/SortingLayerConfig.config" : "Domain/lib/configs/TagConfig.config")));
-        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-            Error(tr("Could not save: %1").arg(file.errorString()));
-            return;
-        }
+        if (!WriteConfig(config, layers ? "Domain/lib/configs/SortingLayerConfig.config"
+                                        : "Domain/lib/configs/TagConfig.config")) return;
         if (layers) sorting->Init();
         else tags->Init();
         hide();
     }
 
     QPushButton* anchor;
-    bool layers;
+    DefinitionKind kind;
+    std::unique_ptr<ListPropertyWidget<CollisionLayer>> collisionList;
     std::unique_ptr<ListPropertyWidget<std::string>> list;
     QLabel* status;
 };
@@ -323,17 +421,30 @@ void RuntimeBar::Init() {
     }
 
     rightLayout->addStretch(1);
-    for (bool layers : {false, true}) {
+    for (auto kind : {DefinitionKind::Tags, DefinitionKind::SortingLayers, DefinitionKind::CollisionLayers}) {
+        const bool sorting = kind == DefinitionKind::SortingLayers;
+        const bool collision = kind == DefinitionKind::CollisionLayers;
+        const QString title = collision ? tr("Collision Layers") : sorting ? tr("Sorting Layers") : tr("Tags");
+        // Collision Layers reuses the Sorting Layers artwork so the two read as the
+        // same kind of list; only the tint distinguishes them.
+        const char* icon = (collision || sorting) ? "layers_icon.png" : "tag_icon.png";
         auto* button = new QPushButton(right);
-        button->setIcon(QIcon(GetAssetPath(layers
-            ? "Domain/lib/assets/icons/layers_icon.png"
-            : "Domain/lib/assets/icons/tag_icon.png").c_str()));
+        QPixmap glyph(GetAssetPath(std::string("Domain/lib/assets/icons/") + icon).c_str());
+        if (collision && !glyph.isNull()) {
+            // SourceIn keeps the glyph's own alpha as the mask, so the recolour
+            // follows the shape instead of filling the whole square.
+            QPainter painter(&glyph);
+            painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            painter.fillRect(glyph.rect(), QColor(0x5c, 0xd6, 0x6b));
+        }
+        button->setIcon(QIcon(glyph));
         button->setIconSize(QSize(14, 14));
-        button->setAccessibleName(layers ? tr("Layers") : tr("Tags"));
+        button->setAccessibleName(title);
         button->setObjectName(QStringLiteral("RuntimeBarDefinitionsButton"));
         button->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-        button->setToolTip(layers ? tr("Edit sorting layers in Edit mode") : tr("Edit tags in Edit mode"));
-        auto* popup = new DefinitionsPopup(button, layers);
+        button->setToolTip(collision ? tr("Edit Collision Layers in Edit mode")
+                                    : sorting ? tr("Edit Sorting Layers in Edit mode") : tr("Edit Tags in Edit mode"));
+        auto* popup = new DefinitionsPopup(button, kind, title);
         connect(button, &QPushButton::clicked, popup, [popup] { popup->Open(); });
         rightLayout->addWidget(button, 0, Qt::AlignRight | Qt::AlignVCenter);
     }

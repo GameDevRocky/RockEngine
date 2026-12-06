@@ -1370,6 +1370,17 @@ public:
         m_toggle->setToolTip("Expand reference picker");
         layout->addWidget(m_toggle);
 
+        // Type icon for the collapsed row, so a reference is identifiable at a
+        // glance without expanding the picker. It mirrors the icon the picker's
+        // own cells fall back to; applyDisplay hides it whenever there is nothing
+        // valid to show, so the label never holds a stale glyph.
+        m_icon = new QLabel(m_header);
+        m_icon->setObjectName("ObjectRefTypeIcon");
+        m_icon->setFixedSize(kRefIconSize, kRefIconSize);
+        m_icon->setAlignment(Qt::AlignCenter);
+        m_icon->hide();
+        layout->addWidget(m_icon);
+
         m_edit = new ClickableLineEdit(m_header);
         m_edit->setReadOnly(true);
         m_edit->setObjectName("ObjectRefEdit");
@@ -1448,6 +1459,7 @@ public:
             m_toggle->installEventFilter(hover);
             m_edit->installEventFilter(hover);
             m_btn->installEventFilter(hover);
+            m_icon->installEventFilter(hover);
         }
 
         // Observe only while the detail grid is open. Parenting the observer to
@@ -1530,6 +1542,16 @@ private:
             m_edit->setProperty("empty", empty);
             m_edit->style()->unpolish(m_edit);
             m_edit->style()->polish(m_edit);
+        }
+
+        // Nothing assigned and a dangling target both drop the icon: a glyph
+        // sitting next to "None" or Missing "x" reads as a live reference, which
+        // is the one thing this row exists to make obvious.
+        if (m_icon) {
+            const QIcon ic = (empty || missing) ? QIcon{} : iconForCurrent();
+            m_icon->setPixmap(ic.isNull() ? QPixmap{}
+                                          : ic.pixmap(kRefIconSize, kRefIconSize));
+            m_icon->setVisible(!ic.isNull());
         }
     }
 
@@ -1823,6 +1845,51 @@ private:
         return items;
     }
 
+    // Row height for the collapsed type icon.
+    static constexpr int kRefIconSize = 16;
+
+    // The icon for whatever this row currently points at. Asset tags resolve to
+    // their file and let CustomIconProvider pick the glyph, which is how a
+    // .sprite gets the sprite icon and a .texture the texture icon without this
+    // function knowing either mapping -- the same path rebuildPicker's
+    // fallbackIconGen takes, so the collapsed row and the open picker can't
+    // disagree. Game objects have no file at all, hence the generic cube.
+    QIcon iconForCurrent() const {
+        using T = Properties::Tags;
+        auto& am = AssetManager::Get();
+        std::string fp;
+        switch (m_desc.tag) {
+            case T::MATERIAL:
+                { if (auto* a = am.GetMaterial(m_currentId))  fp = a->GetFilePath(); break; }
+            case T::SPRITE:
+                { if (auto* a = am.GetSprite(m_currentId))    fp = a->GetFilePath(); break; }
+            case T::TEXTURE:
+                { if (auto* a = am.GetTexture(m_currentId))   fp = a->GetFilePath(); break; }
+            case T::SHADER:
+                { if (auto* a = am.GetShader(m_currentId))    fp = a->GetFilePath(); break; }
+            case T::FONT:
+                { if (auto* a = am.GetFont(m_currentId))      fp = a->GetFilePath(); break; }
+            case T::AUDIO_CLIP:
+                { if (auto* a = am.GetAudioClip(m_currentId)) fp = a->GetFilePath(); break; }
+            case T::TILEMAP:
+                { if (auto* a = am.GetTileMap(m_currentId))   fp = a->GetFilePath(); break; }
+            case T::TILESET:
+                { if (auto* a = am.GetTileSet(m_currentId))   fp = a->GetFilePath(); break; }
+            case T::SCRIPT: {
+                // id is "module:class" -- icon the module's .py file.
+                const std::string module = m_currentId.substr(0, m_currentId.find(':'));
+                if (!module.empty())
+                    fp = EngineUtils::GetAssetPath("Domain/sandbox/scripts/" + module + ".py");
+                break;
+            }
+            default:
+                return EditorUtils::CustomIconProvider::gameObjectIcon();
+        }
+        if (fp.empty()) return {};
+        EditorUtils::CustomIconProvider prov;
+        return prov.icon(QFileInfo(QString::fromStdString(fp)));
+    }
+
     Properties::PropDesc m_desc;
     std::string m_currentId;
     // Set only for references this widget cannot resolve on its own — see
@@ -1831,6 +1898,7 @@ private:
     QWidget* m_container = nullptr;
     QWidget* m_header = nullptr;
     QToolButton* m_toggle = nullptr;
+    QLabel* m_icon = nullptr;          // collapsed-row type icon
     QFrame* m_detail = nullptr;
     QVBoxLayout* m_detailLayout = nullptr;
     QPointer<ClickableLineEdit> m_edit;

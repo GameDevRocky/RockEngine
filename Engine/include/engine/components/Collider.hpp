@@ -2,6 +2,8 @@
 #include "engine/components/Component.hpp"
 #include "glm/glm.hpp"
 #include "box2d/box2d.h"
+#include <string>
+#include <vector>
 class RigidBody;
 
 class Collider : public Component{
@@ -15,6 +17,19 @@ public:
     static inline const Event ROLLING_RESISTANCE_CHANGED_EVENT = Collider::CreateEvent();
     static inline const Event IS_SENSOR_CHANGED_EVENT = Collider::CreateEvent();
     static inline const Event CENTER_CHANGED_EVENT = Collider::CreateEvent();
+    static inline const Event COLLISION_LAYER_CHANGED_EVENT = Collider::CreateEvent();
+    static inline const Event LAYER_OVERRIDES_CHANGED_EVENT = Collider::CreateEvent();
+
+    struct LayerOverrides {
+        std::vector<std::string> include;
+        std::vector<std::string> exclude;
+        int priority = 0;
+        bool operator==(const LayerOverrides&) const = default;
+    };
+    const std::string& GetCollisionLayer() const { return collisionLayer; }
+    const LayerOverrides& GetLayerOverrides() const { return layerOverrides; }
+    bool SetCollisionLayer(const std::string& layerId);
+    bool SetLayerOverrides(LayerOverrides overrides);
 
     void Deserialize(const YAML::Node& node);
     YAML::Node Serialize() override;
@@ -47,15 +62,27 @@ public:
     Collider() = default;
 
 protected:
+    b2Filter ResolveCollisionFilter();
+    virtual void ApplyShapeFilter(b2Filter value);
+    virtual std::vector<b2ShapeId> GetCollisionShapes() const;
+    void QueueCollisionFilterUpdate();
+    void CopyCollisionSettingsTo(Collider& copy) const;
+
     PhysicsSystem* physicsSystem = nullptr;
     RigidBody* rigidBody = nullptr;
     b2ShapeId shapeId = b2_nullShapeId;
     glm::vec2 center = {0, 0};
-    b2Filter filter = b2DefaultFilter();
     bool isSensor = false;
     float density = 1.0f;
     float friction = 0.0f;
     float bounciness = 0.0f;
     float rollingResistance = 0.0f;
     glm::vec2 cachedScale = {1, 1};
+
+private:
+    friend class PhysicsSystem;
+    bool IsKnownCollisionLayer(const std::string& layerId) const;
+
+    std::string collisionLayer = "default";
+    LayerOverrides layerOverrides;
 };

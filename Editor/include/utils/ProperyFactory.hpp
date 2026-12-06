@@ -15,6 +15,8 @@
 #include <QStringList>
 #include <QMenu>
 #include <QTimer>
+#include <QDropEvent>
+#include <QMimeData>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -127,6 +129,77 @@ inline QIcon ListFooterIcon(bool add) {
     return QIcon(pixmap);
 }
 
+// Keeps a PropertyWidget wrapper alive exactly as long as the Qt widget it drives.
+// The wrappers are plain C++ objects whose callbacks capture `this`, so freeing one
+// on an independent schedule can outlive -- or underlive -- the QWidget it built.
+// Parenting the holder to that widget hands the timing to Qt instead.
+class PropertyWidgetHolder : public QObject {
+public:
+    PropertyWidgetHolder(std::unique_ptr<PropertyWidgetBase> w, QObject* parent)
+        : QObject(parent), wrapper(std::move(w)) {}
+private:
+    std::unique_ptr<PropertyWidgetBase> wrapper;
+};
+
+// Makes a list of rows a drop target. The list has no idea what a drag carries, so
+// the owner answers the three questions this asks: how many elements the payload
+// would produce (0 declines it), which row the cursor is over, and where to put the
+// result.
+//
+// Declining matters as much as accepting. A single element dropped on an existing
+// row is an edit of that row, and the row's own editor already does that correctly
+// -- an asset reference field has handled sprite drops since long before lists
+// could. So a row is claimed only for a multi-element payload; anything else falls
+// through untouched.
+class ListDropTarget : public QObject {
+public:
+    ListDropTarget(std::function<int(const QMimeData*)> count,
+                   std::function<int(const QPoint&)> rowAt,
+                   std::function<void(const QMimeData*, int)> commit,
+                   QObject* parent)
+        : QObject(parent), m_count(std::move(count)),
+          m_rowAt(std::move(rowAt)), m_commit(std::move(commit)) {}
+
+    void Watch(QWidget* w) {
+        if (!w) return;
+        w->setAcceptDrops(true);
+        w->installEventFilter(this);
+        // Descendants keep whatever drop policy they already had: an element editor
+        // that is a drop target stays one, and one that is not is not quietly made
+        // into one behind its own back. The filter still goes on all of them,
+        // because the event is delivered to whichever one is under the cursor.
+        for (QWidget* child : w->findChildren<QWidget*>())
+            child->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* ev) override {
+        const QEvent::Type type = ev->type();
+        if (type != QEvent::DragEnter && type != QEvent::DragMove && type != QEvent::Drop)
+            return QObject::eventFilter(watched, ev);
+
+        // QDragEnterEvent and QDragMoveEvent both derive from QDropEvent.
+        auto* de = static_cast<QDropEvent*>(ev);
+        const int found = m_count ? m_count(de->mimeData()) : 0;
+        if (found <= 0) return QObject::eventFilter(watched, ev);
+
+        const int row = m_rowAt ? m_rowAt(QCursor::pos()) : -1;
+        if (row >= 0 && found < 2) return QObject::eventFilter(watched, ev);
+
+        // Copy, never Move -- a Move result makes an item view source delete the
+        // row it believes moved out of it.
+        de->setDropAction(Qt::CopyAction);
+        de->accept();
+        if (type == QEvent::Drop && m_commit) m_commit(de->mimeData(), row);
+        return true;   // consumed, so a single-value field filter never sees it
+    }
+
+private:
+    std::function<int(const QMimeData*)> m_count;
+    std::function<int(const QPoint&)> m_rowAt;
+    std::function<void(const QMimeData*, int)> m_commit;
+};
+
 template<typename T>
 class ListPropertyWidget : public PropertyWidget<std::vector<T>> {
 public:
@@ -176,6 +249,7 @@ public:
             addButton->setContentsMargins(0,0,0,0);
             addButton->setToolTip("Add");
             QObject::connect(addButton, &QPushButton::clicked, [this]() { appendElement(); });
+            m_addButton = addButton;
             headerLayout->addWidget(addButton);
         }
         outer->addWidget(header);
@@ -207,6 +281,7 @@ public:
             appendButton->setToolTip("Append item");
             QObject::connect(appendButton, &QPushButton::clicked,
                              [this]() { appendElement(); });
+            m_appendButton = appendButton;
             footerLayout->addWidget(appendButton);
 
             auto* removeLastButton = new QPushButton(footer);
@@ -253,6 +328,41 @@ public:
 
     std::vector<T> GetValue() override { return m_data; }
 
+    // Configure before SetValue; other list properties retain their existing behavior.
+    void ShowRightIndices(std::size_t fixedPrefix = 0) {
+        showRightIndices = true;
+        pinnedRows = fixedPrefix;
+    }
+
+    // Lists whose elements can only come from outside -- dropped assets, say --
+    // hide the add affordances: appending a default-constructed element would add
+    // an empty hole rather than an item.
+    void SetAppendEnabled(bool enabled) {
+        if (!m_addButton.isNull()) m_addButton->setVisible(enabled);
+        if (!m_appendButton.isNull()) m_appendButton->setVisible(enabled);
+    }
+
+    // Accept dragged payloads. `decode` turns one into elements, and returning none
+    // declines the drag. A run of elements dropped on a row is inserted at that row;
+    // anything else appends. Configure before SetValue.
+    void SetDropDecoder(std::function<std::vector<T>(const QMimeData*)> decode,
+                        const QString& emptyHint = QStringLiteral("Drop items here")) {
+        m_dropDecoder = std::move(decode);
+        m_dropHint = emptyHint;
+        if (m_dropTarget || m_container.isNull()) return;
+        m_dropTarget = new ListDropTarget(
+            [this](const QMimeData* mime) {
+                return m_dropDecoder ? static_cast<int>(m_dropDecoder(mime).size()) : 0;
+            },
+            [this](const QPoint& globalPos) { return rowAt(globalPos); },
+            [this](const QMimeData* mime, int row) { insertDropped(mime, row); },
+            m_container);
+        // The whole widget is the target, not just the rows: a drop into the header
+        // or the margin past the last row should still land.
+        m_dropTarget->Watch(m_container);
+        updateDropPlaceholder();
+    }
+
 private:
     void appendElement() {
         m_data.push_back(T{});
@@ -266,7 +376,7 @@ private:
     }
 
     void removeAt(std::size_t index) {
-        if (index >= m_data.size()) return;
+        if (index < pinnedRows || index >= m_data.size()) return;
         if (index < m_nextRow) {
             QLayoutItem* item = m_rowsLayout->takeAt(static_cast<int>(index));
             QWidget* removed = item->widget();
@@ -289,8 +399,8 @@ private:
     // is both the move and the redraw.
     void moveElement(int from, int to) {
         const int n = static_cast<int>(m_data.size());
-        if (from < 0 || from >= n) return;
-        to = std::clamp(to, 0, n - 1);
+        if (from < static_cast<int>(pinnedRows) || from >= n) return;
+        to = std::clamp(to, static_cast<int>(pinnedRows), n - 1);
         if (from == to) return;
 
         // Queued: this runs from inside the drag handle's own event filter, and
@@ -310,6 +420,7 @@ private:
     void clearRows() {
         m_children.clear();
         if (m_reorder) m_reorder->Clear();
+        m_placeholder = nullptr;   // sits in the layout, so the loop below frees it
         if (m_rowsLayout.isNull()) return;
         QLayoutItem* item;
         while ((item = m_rowsLayout->takeAt(0)) != nullptr) {
@@ -330,11 +441,20 @@ private:
     }
 
     void updateCount() {
+        if (showRightIndices && m_rowsLayout) {
+            for (int index = 0; index < m_rowsLayout->count(); ++index) {
+                QWidget* row = m_rowsLayout->itemAt(index)->widget();
+                if (!row) continue;
+                if (auto* label = row->findChild<QLabel*>(QStringLiteral("ListRightIndexLabel")))
+                    label->setText(QString::number(index));
+            }
+        }
         if (!m_toggle.isNull()) {
             int n = static_cast<int>(m_data.size());
             m_toggle->setText(QString("%1 item%2").arg(n).arg(n == 1 ? "" : "s"));
         }
-        if (m_removeLast) m_removeLast->setEnabled(!m_data.empty());
+        if (m_removeLast) m_removeLast->setEnabled(m_data.size() > pinnedRows);
+        updateDropPlaceholder();
     }
 
     void appendNewRows() {
@@ -394,6 +514,13 @@ private:
             }
 
             rl->addWidget(child->GetWidget(), 1);
+        if (showRightIndices) {
+            auto* index = new QLabel(QString::number(i), row);
+            index->setObjectName(QStringLiteral("ListRightIndexLabel"));
+            index->setFixedWidth(24);
+            index->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            rl->addWidget(index);
+        }
 
             // Read-only lists drop the grip and the remove button (the +Add
             // button is likewise omitted from the header) — that's all read-only
@@ -417,6 +544,9 @@ private:
             if (QWidget* detail = child->GetFullRowWidget())
                 rowLayout->addWidget(detail);
             m_rowsLayout->addWidget(row);
+            // Rows are born after the drop target was installed, so each registers
+            // itself as it appears.
+            if (m_dropTarget) m_dropTarget->Watch(row);
             if (animate) WidgetAnimation::FadeIn(row);
             if (handle) {
                 if (!m_reorder) {
@@ -429,10 +559,70 @@ private:
             m_children.push_back(std::move(child));
     }
 
+    // Where a drop landed, as an element index, or -1 for "not on an element" --
+    // which covers the empty-list placeholder and the space past the last row.
+    int rowAt(const QPoint& globalPos) const {
+        if (m_rows.isNull() || m_rowsLayout.isNull()) return -1;
+        const int y = m_rows->mapFromGlobal(globalPos).y();
+        for (int i = 0; i < m_rowsLayout->count(); ++i) {
+            const QWidget* row = m_rowsLayout->itemAt(i)->widget();
+            if (!row || y < row->y() || y >= row->y() + row->height()) continue;
+            return i < static_cast<int>(m_data.size()) ? i : -1;
+        }
+        return -1;
+    }
+
+    void insertDropped(const QMimeData* mime, int row) {
+        if (!m_dropDecoder) return;
+        const std::vector<T> dropped = m_dropDecoder(mime);
+        if (dropped.empty()) return;
+        const int at = row < 0 ? static_cast<int>(m_data.size())
+                               : std::max(row, static_cast<int>(pinnedRows));
+        // Queued for the same reason moveElement is: this runs inside the event
+        // filter of a widget that rebuild() deletes.
+        QMetaObject::invokeMethod(m_container, [this, dropped, at]() {
+            const int clamped = std::min(at, static_cast<int>(m_data.size()));
+            m_data.insert(m_data.begin() + clamped, dropped.begin(), dropped.end());
+            rebuild();
+            emitChanged();
+        }, Qt::QueuedConnection);
+    }
+
+    // A drop-only list with nothing in it would otherwise be a one-line header with
+    // no target to aim at. The placeholder is both the instruction and the target.
+    void updateDropPlaceholder() {
+        if (!m_dropTarget || m_rowsLayout.isNull()) return;
+        if (m_data.empty() && m_placeholder.isNull()) {
+            auto* hint = new QLabel(m_dropHint, m_rows);
+            hint->setAlignment(Qt::AlignCenter);
+            hint->setStyleSheet(
+                "color:#777; border:1px dashed #555; border-radius:3px; padding:10px;");
+            m_placeholder = hint;
+            m_rowsLayout->addWidget(hint);
+            m_dropTarget->Watch(hint);
+        } else if (!m_data.empty() && !m_placeholder.isNull()) {
+            QWidget* stale = m_placeholder;
+            m_placeholder = nullptr;
+            // Out of the layout at once so rowAt() stops counting it, but freed
+            // later in case this ran from inside its own event filter.
+            m_rowsLayout->removeWidget(stale);
+            stale->hide();
+            stale->deleteLater();
+        }
+    }
+
     Properties::PropDesc m_elementDesc;
     bool m_readOnly = false;
     std::function<PropertyWidget<T>*()> m_childFactory;
     bool m_reorderable = true;
+    bool showRightIndices = false;
+    QPointer<QPushButton> m_addButton;
+    QPointer<QPushButton> m_appendButton;
+    std::function<std::vector<T>(const QMimeData*)> m_dropDecoder;
+    ListDropTarget* m_dropTarget = nullptr;
+    QString m_dropHint;
+    QPointer<QWidget> m_placeholder;
+    std::size_t pinnedRows = 0;
     std::vector<T> m_data;
     std::vector<std::unique_ptr<PropertyWidget<T>>> m_children;
     static constexpr std::size_t m_immediateRows = 4;

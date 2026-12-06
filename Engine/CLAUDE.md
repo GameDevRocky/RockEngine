@@ -269,6 +269,15 @@ or Fill Cell dimensions, sprite pivots, tilemap transforms and Grid gaps, then c
 visible cells. ScenePass reports missing TileSets, tile definitions, or sprite assets once
 per component so an authored map with unresolved IDs does not fail silently.
 
+## Collision layers
+
+Collision layers belong to colliders and are independent of renderer sorting layers and GameObject tags.
+`CollisionLayerConfig.config` stores stable IDs and Box2D category slots; the Runtime Bar's row order
+is only for display. All layers interact by default. A collider may explicitly include or exclude
+other layers. When the two colliders disagree, higher override priority wins; an exclusion wins a
+tie. Layer overrides apply to solid contacts and sensor overlaps, without changing sensor mode.
+Physics publishes a read-only snapshot of the affected shape rules before each step that needs it.
+
 ## Rendering
 
 Rendering lifecycle lives entirely in Engine, **outside any `Container`** — render resources

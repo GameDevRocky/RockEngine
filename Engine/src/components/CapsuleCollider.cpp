@@ -74,7 +74,9 @@ void CapsuleCollider::CreateShape(){
     definition.material.restitution = bounciness;
     definition.material.rollingResistance = rollingResistance;
     definition.density = density;
-    definition.filter = filter;
+    definition.filter = ResolveCollisionFilter();
+    definition.enableCustomFiltering = true;
+    QueueCollisionFilterUpdate();
     definition.isSensor = isSensor;
     definition.enableContactEvents = true;
     definition.enableSensorEvents = true;
@@ -138,7 +140,7 @@ CapsuleCollider* CapsuleCollider::Copy(){
     copy->enabled = enabled;
     copy->gameobject_id = gameobject_id;
     copy->center = center;
-    copy->filter = filter;
+    CopyCollisionSettingsTo(*copy);
     copy->isSensor = isSensor;
     copy->density = density;
     copy->friction = friction;

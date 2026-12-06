@@ -46,6 +46,8 @@ public:
     bool GenerateFromSprite(float threshold);
 
 private:
+    void ApplyShapeFilter(b2Filter value) override;
+    std::vector<b2ShapeId> GetCollisionShapes() const override;
     std::vector<glm::vec2> points{{-16.0f, -16.0f}, {16.0f, -16.0f},
                                   {16.0f, 16.0f}, {-16.0f, 16.0f}};
     bool isLoop = true;

@@ -13,6 +13,30 @@
 #include "engine/rendering/core/Material.hpp"
 #include "utils/InspectorVisitor.hpp"
 #include "utils/InlineColorPicker.hpp"
+#include "utils/ProperyFactory.hpp"
+#include <QCoreApplication>
+#include <QEvent>
+#include <QLabel>
+
+TEST(InspectorVisitorTest, SharedReorderableListUpdatesRightIndicesWhenRowsChange) {
+    ListPropertyWidget<std::string> list(Properties::PropDesc(), nullptr, true, false);
+    std::unique_ptr<QWidget> content(list.GetWidget());
+    list.ShowRightIndices(1);
+    const auto indices = [&] {
+        QStringList result;
+        for (auto* label : content->findChildren<QLabel*>(QStringLiteral("ListRightIndexLabel")))
+            result.push_back(label->text());
+        result.sort();
+        return result;
+    };
+    list.SetValue({"Default", "Actors", "Terrain"});
+    EXPECT_EQ(indices(), (QStringList{"0", "1", "2"}));
+    list.SetValue({"Default", "Terrain"});
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT_EQ(indices(), (QStringList{"0", "1"}));
+    list.SetValue({"Default", "Terrain", "Actors"});
+    EXPECT_EQ(indices(), (QStringList{"0", "1", "2"}));
+}
 
 TEST(InspectorVisitorTest, DefersRowsForObjectsAndAssets) {
     GameObject object;

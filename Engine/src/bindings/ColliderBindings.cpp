@@ -1,6 +1,8 @@
 #include "engine/bindings/PythonBindings.hpp"
 #include "engine/serialization/Registry.hpp"
 #include "engine/core/GameObject.hpp"
+#include "engine/core/Container.hpp"
+#include "engine/core/PhysicsLayerManager.hpp"
 #include "engine/components/Collider.hpp"
 #include "engine/components/BoxCollider.hpp"
 #include "engine/components/CapsuleCollider.hpp"
@@ -23,9 +25,64 @@ static Collider* FindCollider(const std::string& id) {
     return nullptr;
 }
 
+static Collider& RequireColliderComponent(const std::string& componentId) {
+    if (auto* collider = registry->Find<Collider>(componentId)) return *collider;
+    throw pybind11::value_error("Expected a live collider component ID");
+}
+
 void BindCollider(pybind11::module_& m) {
 
     pybind11::module_ collider_module = m.def_submodule("collider_module", "Base Collider Bindings");
+
+    collider_module.def("get_collision_layer", [](const std::string& componentId) {
+        return RequireColliderComponent(componentId).GetCollisionLayer();
+    });
+    collider_module.def("set_collision_layer", [](const std::string& componentId, const std::string& layerId) {
+        if (!RequireColliderComponent(componentId).SetCollisionLayer(layerId))
+            throw pybind11::value_error("Unknown collision layer ID: " + layerId);
+    });
+    collider_module.def("get_include_layers", [](const std::string& componentId) {
+        return RequireColliderComponent(componentId).GetLayerOverrides().include;
+    });
+    collider_module.def("set_include_layers", [](const std::string& componentId, std::vector<std::string> ids) {
+        auto& collider = RequireColliderComponent(componentId);
+        auto overrides = collider.GetLayerOverrides();
+        overrides.include = std::move(ids);
+        if (!collider.SetLayerOverrides(std::move(overrides)))
+            throw pybind11::value_error("Include Layers contains an unknown layer ID");
+    });
+    collider_module.def("get_exclude_layers", [](const std::string& componentId) {
+        return RequireColliderComponent(componentId).GetLayerOverrides().exclude;
+    });
+    collider_module.def("set_exclude_layers", [](const std::string& componentId, std::vector<std::string> ids) {
+        auto& collider = RequireColliderComponent(componentId);
+        auto overrides = collider.GetLayerOverrides();
+        overrides.exclude = std::move(ids);
+        if (!collider.SetLayerOverrides(std::move(overrides)))
+            throw pybind11::value_error("Exclude Layers contains an unknown layer ID");
+    });
+    collider_module.def("get_layer_override_priority", [](const std::string& componentId) {
+        return RequireColliderComponent(componentId).GetLayerOverrides().priority;
+    });
+    collider_module.def("set_layer_override_priority", [](const std::string& componentId, int priority) {
+        auto& collider = RequireColliderComponent(componentId);
+        auto overrides = collider.GetLayerOverrides();
+        overrides.priority = priority;
+        if (!collider.SetLayerOverrides(std::move(overrides)))
+            throw pybind11::value_error("Layer overrides reference an unknown layer ID");
+    });
+    collider_module.def("get_collision_layers", [](const std::string& componentId) {
+        auto& collider = RequireColliderComponent(componentId);
+        const auto* layers = collider.GetContainer()->FindSystem<PhysicsLayerManager>();
+        pybind11::dict result;
+        if (layers) {
+            for (const auto& layer : layers->GetConfig().layers)
+                result[pybind11::str(layer.id)] = pybind11::str(layer.name);
+        } else {
+            result["default"] = "Default";
+        }
+        return result;
+    });
 
     collider_module.def("get_center", [](const std::string& go_id) {
 

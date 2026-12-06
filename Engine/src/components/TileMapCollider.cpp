@@ -314,7 +314,9 @@ void TileMapCollider::CreateShape()
     definition.material.restitution = bounciness;
     definition.material.rollingResistance = rollingResistance;
     definition.density = enabled ? density : 0.0f;
-    definition.filter = enabled ? filter : b2Filter{};
+    definition.filter = ResolveCollisionFilter();
+    definition.enableCustomFiltering = true;
+    QueueCollisionFilterUpdate();
     definition.isSensor = isSensor;
 
     auto createPolygon = [&](const glm::vec2* localPoints, int count) {
@@ -427,6 +429,14 @@ void TileMapCollider::SetRollingResistance(float value)
     Notify(CHANGED_EVENT);
 }
 
+std::vector<b2ShapeId> TileMapCollider::GetCollisionShapes() const { return shapeIds; }
+
+void TileMapCollider::ApplyShapeFilter(b2Filter value)
+{
+    for (b2ShapeId shape : shapeIds)
+        if (b2Shape_IsValid(shape)) b2Shape_SetFilter(shape, value);
+}
+
 void TileMapCollider::OnEnabled()
 {
     if (state < State::PostInitialized) return;
@@ -464,7 +474,7 @@ void TileMapCollider::Shutdown()
     ClearSourceSubscriptions();
     DestroyShapes();
     shapeId = b2_nullShapeId;
-    Component::Shutdown();
+    Collider::Shutdown();
 }
 
 TileMapCollider* TileMapCollider::Copy()
@@ -474,7 +484,7 @@ TileMapCollider* TileMapCollider::Copy()
     copy->enabled = enabled;
     copy->gameobject_id = gameobject_id;
     copy->center = center;
-    copy->filter = filter;
+    CopyCollisionSettingsTo(*copy);
     copy->isSensor = isSensor;
     copy->density = density;
     copy->friction = friction;

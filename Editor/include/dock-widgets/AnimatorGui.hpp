@@ -11,7 +11,6 @@ class QLabel;
 class QGridLayout;
 class Animator;
 class AnimatorGraphCanvas;
-class FrameListWidget;
 
 using namespace EngineUtils;
 
@@ -50,8 +49,6 @@ private:
     void ClearInspector();
     void ShowStateInspector(const std::string& stateName);
     void ShowTransitionInspector(const std::string& transitionId);
-    // Queued rebuild of just the frame strip after a structural frame edit.
-    void RefreshFrameList();
 
     // Row helpers mirroring the object Inspector's grid: bold label left, editor
     // right, with full-width rows reserved for things that need the whole panel
@@ -74,9 +71,6 @@ private:
     QGridLayout* m_inspectorLayout = nullptr;   // per-selection widgets go here
     int m_paramsRow = 0;
     int m_inspectorRow = 0;
-    // Rebuilt in place on frame add/remove/reorder, so editing frames doesn't tear
-    // down (and steal focus from) the rest of the state inspector.
-    QPointer<FrameListWidget> m_frameList;
 
     Animator* m_animator = nullptr;    // currently-edited animator (resolved each UpdateForSelection)
     std::string m_animatorId;          // its component id (re-resolve for safe unsubscribe)

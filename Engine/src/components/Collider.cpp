@@ -3,7 +3,10 @@
 #include "engine/components/ComponentImpl.hpp"
 #include "engine/core/GameObjectImpl.hpp"
 #include "engine/core/PhysicsSystem.hpp"
-#include "yaml-cpp/yaml.h" 
+#include "engine/core/PhysicsLayerManager.hpp"
+#include "engine/debug/Console.hpp"
+#include "yaml-cpp/yaml.h"
+#include <algorithm>
 #include <exception>
 
 YAML::Node Collider::Serialize(){
@@ -16,6 +19,10 @@ YAML::Node Collider::Serialize(){
     node["friction"] = friction;
     node["bounciness"] = bounciness;
     node["rollingResistance"] = rollingResistance;
+    node["collisionLayer"] = collisionLayer;
+    if (!layerOverrides.include.empty()) node["includeLayers"] = layerOverrides.include;
+    if (!layerOverrides.exclude.empty()) node["excludeLayers"] = layerOverrides.exclude;
+    if (layerOverrides.priority != 0) node["layerOverridePriority"] = layerOverrides.priority;
     return node;
 }
 
@@ -26,6 +33,10 @@ void Collider::Deserialize(const YAML::Node& node){
     friction = node["friction"].as<float>();
     bounciness = node["bounciness"].as<float>();
     rollingResistance = node["rollingResistance"].as<float>();
+    collisionLayer = node["collisionLayer"].as<std::string>(PhysicsLayerManager::DefaultId);
+    layerOverrides.include = node["includeLayers"].as<std::vector<std::string>>(std::vector<std::string>{});
+    layerOverrides.exclude = node["excludeLayers"].as<std::vector<std::string>>(std::vector<std::string>{});
+    layerOverrides.priority = node["layerOverridePriority"].as<int>(0);
     float x = node["center"][0].as<float>();
     float y = node["center"][1].as<float> ();
     center = {x, y};
@@ -35,6 +46,9 @@ void Collider::Deserialize(const YAML::Node& node){
 void Collider::Init(){
     if (state >= State::Initialized) return;
     physicsSystem = container->FindSystem<PhysicsSystem>();
+    if (physicsSystem) physicsSystem->RegisterCollider(GetID());
+    if (!IsKnownCollisionLayer(collisionLayer))
+        Console::Warn("Unknown collision layer '" + collisionLayer + "'; using Default.");
     rigidBody = GetComponent<RigidBody>();
     if (!rigidBody){
         rigidBody = this->RequireComponent<RigidBody>();
@@ -122,9 +136,68 @@ void Collider::SetRollingResistance(float rollingResistance){
     this->Notify(Collider::CHANGED_EVENT);
 }
 
+bool Collider::IsKnownCollisionLayer(const std::string& layerId) const {
+    const auto* layers = container ? container->FindSystem<PhysicsLayerManager>() : nullptr;
+    return layers ? layers->FindLayer(layerId) != nullptr : layerId == PhysicsLayerManager::DefaultId;
+}
+
+bool Collider::SetCollisionLayer(const std::string& layerId) {
+    if (!IsKnownCollisionLayer(layerId)) return false;
+    if (collisionLayer == layerId) return true;
+    collisionLayer = layerId;
+    QueueCollisionFilterUpdate();
+    Notify(COLLISION_LAYER_CHANGED_EVENT);
+    Notify(CHANGED_EVENT);
+    return true;
+}
+
+bool Collider::SetLayerOverrides(LayerOverrides overrides) {
+    auto normalize = [this](std::vector<std::string>& ids) {
+        if (std::any_of(ids.begin(), ids.end(), [this](const std::string& id) { return !IsKnownCollisionLayer(id); }))
+            return false;
+        std::sort(ids.begin(), ids.end());
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+        return true;
+    };
+    if (!normalize(overrides.include) || !normalize(overrides.exclude)) return false;
+    if (layerOverrides == overrides) return true;
+    layerOverrides = std::move(overrides);
+    QueueCollisionFilterUpdate();
+    Notify(LAYER_OVERRIDES_CHANGED_EVENT);
+    Notify(CHANGED_EVENT);
+    return true;
+}
+
+void Collider::QueueCollisionFilterUpdate() {
+    if (physicsSystem) physicsSystem->QueueColliderFilterUpdate(GetID());
+}
+
+b2Filter Collider::ResolveCollisionFilter() {
+    if (!GetEnabled()) return {};
+    auto filter = b2DefaultFilter();
+    if (const auto* layers = container ? container->FindSystem<PhysicsLayerManager>() : nullptr)
+        if (const auto bits = layers->LayerBits(collisionLayer)) filter.categoryBits = bits;
+    // The broad phase must admit all layers so an Include override can beat an Exclude.
+    return filter;
+}
+
+std::vector<b2ShapeId> Collider::GetCollisionShapes() const {
+    if (b2Shape_IsValid(shapeId)) return {shapeId};
+    return {};
+}
+
+void Collider::ApplyShapeFilter(b2Filter value) {
+    if (b2Shape_IsValid(shapeId)) b2Shape_SetFilter(shapeId, value);
+}
+
+void Collider::CopyCollisionSettingsTo(Collider& copy) const {
+    copy.collisionLayer = collisionLayer;
+    copy.layerOverrides = layerOverrides;
+}
+
 void Collider::OnEnabled(){
     if (b2Shape_IsValid(shapeId)) {
-        b2Shape_SetFilter(shapeId, filter);
+        ApplyShapeFilter(ResolveCollisionFilter());
         b2Shape_SetDensity(shapeId, density, true);
     } else if (rigidBody && b2Body_IsValid(rigidBody->GetBodyId())) {
         // No shape yet: the collider was disabled when its GameObject Awoke, so
@@ -164,7 +237,10 @@ void Collider::Accept(IVisitor* v) {
 }
 
 void Collider::Shutdown(){
-    physicsSystem->DestroyShape(shapeId);
+    if (physicsSystem) {
+        physicsSystem->UnregisterCollider(GetID());
+        physicsSystem->DestroyShape(shapeId);
+    }
     shapeId = b2_nullShapeId;
     Component::Shutdown();
 }
